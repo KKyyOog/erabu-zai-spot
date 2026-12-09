@@ -17,6 +17,22 @@ class UiFlowTestCase(unittest.TestCase):
     post_form = fixtures.WorkflowTestCase.post_form
     add_user = fixtures.WorkflowTestCase.add_user
 
+    def test_public_listing_and_detail_hide_street_address(self):
+        with self.app.app_context():
+            entry = db.append_material({
+                "line_user_id": "owner", "title": "公開場所の確認用",
+                "location_visibility": "settlement",
+                "location": "〒891-9101 鹿児島県大島郡和泊町字国頭98765番地 非公開アパート101号",
+            })
+        for path in ("/materials/list", f"/materials/{entry}"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                html = response.get_data(as_text=True)
+                self.assertIn("和泊町 国頭", html)
+                for private in ("891-9101", "98765", "非公開アパート", "101号"):
+                    self.assertNotIn(private, html)
+
     def prepare_match(self):
         self.add_user("owner", "投稿者")
         self.add_user("visitor", "問い合わせ相手")
@@ -138,7 +154,7 @@ class UiFlowTestCase(unittest.TestCase):
         self.post_form("/materials/requests/submit", {})
         with self.client.session_transaction() as session:
             self.assertNotIn("completed_draft", session)
-        self.post_form("/materials/requests/submit", {"material_type": "木材", "description": "角材を探しています"})
+        self.post_form("/materials/requests/submit", {"title": "棚用の角材を探しています", "material_type": "木材", "description": "角材を探しています"})
         with self.client.session_transaction() as session:
             self.assertEqual(session["completed_draft"], {"kind": "request", "owner": "owner"})
         page = self.client.get("/materials/list").get_data(as_text=True)

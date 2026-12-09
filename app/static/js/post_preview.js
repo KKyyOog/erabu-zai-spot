@@ -10,8 +10,6 @@
     building_use: '建物用途', structure: '構造', floors: '階数',
     building_age: '築年数', condition_evaluation: '状態評価', notes: '備考',
   };
-  const publicLocation = value => ['和泊町', '知名町'].find(town => value.includes(town))
-    || (value === '島内どこでも可' ? value : '場所は問い合わせ後に相談');
   document.querySelectorAll('form[data-draft-kind]').forEach(form => {
     const submit = form.querySelector('button[type=submit]');
     if (submit) submit.textContent = '公開内容を確認する';
@@ -23,11 +21,14 @@
     const hint = document.createElement('p');
     hint.textContent = '写真や本文に、公開したくない住所・氏名・連絡先が含まれていないか確認してください。';
     const body = document.createElement('div');
+    const errorMessage = document.createElement('p');
+    errorMessage.setAttribute('role', 'alert');
+    errorMessage.hidden = true;
     const back = document.createElement('button');
     back.type = 'button'; back.className = 'secondary-button'; back.textContent = '入力に戻る';
     const confirm = document.createElement('button');
     confirm.type = 'button'; confirm.textContent = 'この内容で投稿する';
-    dialog.append(title, hint, body, back, confirm);
+    dialog.append(title, hint, body, errorMessage, back, confirm);
     document.querySelector('main').append(dialog);
     let approved = false;
     let urls = [];
@@ -39,12 +40,18 @@
     confirm.addEventListener('click', async () => {
       if (preparing) return;
       preparing = true;
+      errorMessage.hidden = true;
       confirm.disabled = true; back.disabled = true;
       confirm.textContent = '写真を準備しています…';
       try {
         await window.preparePostImages?.(form);
+        confirm.textContent = '送信の準備をしています…';
+        await window.refreshCsrfToken(form);
         dialog.close(); approved = true;
         form.requestSubmit(submit);
+      } catch (_) {
+        errorMessage.textContent = '送信の準備ができませんでした。通信状態を確認して、もう一度「この内容で投稿する」を押してください。';
+        errorMessage.hidden = false;
       } finally {
         approved = false; preparing = false;
         confirm.disabled = false; back.disabled = false;
@@ -73,7 +80,7 @@
         const dd = document.createElement('dd'); dd.textContent = value;
         row.append(dt, dd); details.append(row);
       };
-      add('公開する場所', publicLocation(String(data.get('location') || '').normalize('NFKC')));
+      add('公開する場所', window.publicLocation(data.get('location')));
       for (const [name, label] of Object.entries(labels)) add(label, data.get(name));
       body.append(details);
       for (const file of [...data.values()].filter(value => value instanceof File && value.size)) {

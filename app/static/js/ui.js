@@ -104,7 +104,8 @@
       dirtyForms.add(form);
       try {
         const values = draftFields(form).map(field => ({name: fieldKey(field), value: field.value, checked: field.checked}));
-        sessionStorage.setItem(key, JSON.stringify({savedAt: Date.now(), values}));
+        const submissionKey = form.querySelector('[name=submission_key]')?.value;
+        sessionStorage.setItem(key, JSON.stringify({savedAt: Date.now(), values, submissionKey}));
         text.textContent = '入力途中の内容を保存しました（未公開）。画面を閉じると写真は選び直しになります。';
       } catch (_) {
         text.textContent = 'このブラウザーでは下書きを保存できません。入力中は画面を閉じないでください。';
@@ -123,6 +124,10 @@
         discard.textContent = '下書きを削除';
         discard.className = 'secondary-button';
         restore.addEventListener('click', () => {
+          const submission = form.querySelector('[name=submission_key]');
+          if (submission && /^[0-9a-f]{32}$/.test(saved.submissionKey || '')) {
+            submission.value = saved.submissionKey;
+          }
           const fields = draftFields(form);
           fields.forEach(field => {
             const value = saved.values.find(value => value.name === fieldKey(field)

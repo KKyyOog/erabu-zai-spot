@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from contextlib import nullcontext
 import json
 import hashlib
 from urllib.parse import urlparse, urlencode
@@ -40,6 +41,14 @@ POST_STATUS_EXPIRED = "expired"
 POST_TTL_DAYS = 30
 
 metadata = MetaData()
+
+post_submissions = Table(
+    "post_submissions", metadata,
+    Column("line_user_id", String(255), primary_key=True),
+    Column("kind", String(16), primary_key=True),
+    Column("submission_key", String(32), primary_key=True),
+    Column("post_id", String(64), nullable=False),
+)
 
 operations = Table(
     "operations", metadata,
@@ -108,6 +117,7 @@ materials = Table(
     Column("quantity", Text, nullable=False, default=""),
     Column("condition", Text, nullable=False, default=""),
     Column("location", Text, nullable=False, default=""),
+    Column("location_visibility", String(16), nullable=False, default="town", server_default="town"),
     Column("pickup_deadline", Text, nullable=False, default=""),
     Column("image_url", Text, nullable=False, default=""),
     Column("image_urls", Text, nullable=False, default=""),
@@ -128,6 +138,7 @@ demolition_properties = Table(
     Column("registrant_type", Text, nullable=False, default=""),
     Column("property_name", Text, nullable=False, default=""),
     Column("location", Text, nullable=False, default=""),
+    Column("location_visibility", String(16), nullable=False, default="town", server_default="town"),
     Column("owner_name", Text, nullable=False, default=""),
     Column("demolition_date", Text, nullable=False, default=""),
     Column("demolition_contractor", Text, nullable=False, default=""),
@@ -295,6 +306,7 @@ def init_database(app):
         metadata.create_all(
             engine,
             tables=[
+                post_submissions,
                 operations,
                 image_upload_jobs,
                 request_buckets,
@@ -709,7 +721,7 @@ def migrate_guest_identity(guest_user_id, line_user_id):
     return migrated
 
 
-def append_material(data):
+def append_material(data, connection=None):
     material_id = f"mat_{uuid4().hex[:10]}"
     line_user_id = _normalize_user_id(data)
     values = _record_values(
@@ -727,7 +739,7 @@ def append_material(data):
     values["material_id"] = material_id
     values["line_user_id"] = line_user_id
 
-    with _engine().begin() as conn:
+    with (_engine().begin() if connection is None else nullcontext(connection)) as conn:
         conn.execute(materials.insert().values(**values))
     return material_id
 
@@ -742,7 +754,7 @@ def upsert_material_record(record):
     return _upsert_by_pk(materials, "material_id", record, defaults)
 
 
-def append_demolition_property(data):
+def append_demolition_property(data, connection=None):
     property_id = f"demo_{uuid4().hex[:10]}"
     line_user_id = _normalize_user_id(data)
     values = _record_values(
@@ -758,9 +770,41 @@ def append_demolition_property(data):
     values["property_id"] = property_id
     values["line_user_id"] = line_user_id
 
-    with _engine().begin() as conn:
+    with (_engine().begin() if connection is None else nullcontext(connection)) as conn:
         conn.execute(demolition_properties.insert().values(**values))
     return property_id
+
+
+def get_submitted_post(user_id, kind, key):
+    row = _select_one(post_submissions, (
+        (post_submissions.c.line_user_id == user_id)
+        & (post_submissions.c.kind == kind)
+        & (post_submissions.c.submission_key == key)
+    ))
+    return row["post_id"] if row else None
+
+
+def save_post_once(data, kind, key):
+    """Commit the receipt and post together; a concurrent retry reuses the receipt."""
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+    with _engine().begin() as conn:
+        insert = sqlite_insert if conn.dialect.name == "sqlite" else pg_insert
+        identity = dict(line_user_id=data["line_user_id"], kind=kind, submission_key=key)
+        claimed = conn.execute(insert(post_submissions).values(**identity, post_id="")
+            .on_conflict_do_nothing().returning(post_submissions.c.submission_key)).first()
+        condition = (
+            (post_submissions.c.line_user_id == identity["line_user_id"])
+            & (post_submissions.c.kind == kind)
+            & (post_submissions.c.submission_key == key)
+        )
+        if not claimed:
+            return conn.execute(select(post_submissions.c.post_id).where(condition)).scalar_one(), False
+        save = append_demolition_property if kind == "demolition" else append_material
+        post_id = save(data, connection=conn)
+        conn.execute(update(post_submissions).where(condition).values(post_id=post_id))
+        return post_id, True
 
 
 def upsert_demolition_property_record(record):

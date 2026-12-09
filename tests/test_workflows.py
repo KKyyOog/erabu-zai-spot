@@ -7,6 +7,7 @@ import time
 import unittest
 from io import BytesIO
 from pathlib import Path
+from uuid import uuid4
 from unittest.mock import patch
 
 from sqlalchemy import create_engine, event, inspect, text
@@ -57,6 +58,8 @@ class WorkflowTestCase(unittest.TestCase):
 
     def post_form(self, path, data, follow_redirects=False):
         payload = dict(data)
+        if path in ("/materials/submit", "/materials/requests/submit", "/materials/demolitions/submit"):
+            payload.setdefault("submission_key", uuid4().hex)
         payload["_csrf_token"] = self.csrf_token
         return self.client.post(
             path,
@@ -164,6 +167,7 @@ class WorkflowTestCase(unittest.TestCase):
         self.assertEqual(
             table_names,
             {
+                "post_submissions",
                 "request_buckets",
                 "operations",
                 "image_upload_jobs",
@@ -1228,6 +1232,33 @@ class WorkflowTestCase(unittest.TestCase):
         with self.app.app_context():
             records = db_service.get_materials_by_line_user_id("profile-location-owner")
         self.assertEqual(records[0]["location"], "和泊町")
+
+    def test_custom_location_post_recovers_stale_csrf_and_keeps_profile_location(self):
+        self.add_user("custom-location-owner", "提供者")
+        self.authenticate("custom-location-owner")
+        with self.client.session_transaction() as saved:
+            saved["_csrf_token"] = "current-custom-location-token"
+        data = {
+            "line_user_id": "custom-location-owner", "title": "杉の角材",
+            "material_type": "木材", "quantity_level": "少量",
+            "location_source": "custom", "custom_location": "  知名町 別の現場  ",
+            "location": "和泊町",
+            "image_url": "https://res.cloudinary.com/test-cloud/image/upload/v1/custom-location.jpg",
+        }
+        response = self.post_form("/materials/submit", data)
+        self.assertEqual(response.status_code, 400)
+        with self.app.app_context():
+            self.assertEqual(db_service.get_materials_by_line_user_id("custom-location-owner"), [])
+        self.csrf_token = self.client.get("/link/csrf").json["csrf_token"]
+        response = self.post_form("/materials/submit", data)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("type=offer", response.location)
+        with self.app.app_context():
+            records = db_service.get_materials_by_line_user_id("custom-location-owner")
+            profile = db_service.get_user_by_line_user_id("custom-location-owner")
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["location"], "知名町 別の現場")
+        self.assertEqual(profile["address"], "和泊町")
 
     def test_list_and_registration_pages_expose_compact_popup_and_building_inputs(self):
         with self.app.app_context():

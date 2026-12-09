@@ -19,8 +19,8 @@ from app.services.db_service import (
     POST_STATUS_ACTIVE,
     POST_TYPE_OFFER,
     POST_TYPE_REQUEST,
-    append_material,
-    append_demolition_property,
+    get_submitted_post,
+    save_post_once,
     can_receive_line_notifications,
     close_material,
     delete_demolition_property,
@@ -42,7 +42,7 @@ from app.services.liff_service import liff_url_for
 from app.services.line_auth_service import LineAuthError, require_verified_line_user_id
 from app.services.user_cache_service import get_user_profile_snapshot
 from app.validation import first_overlong_field
-from app.services.location_service import public_location, public_post
+from app.services.location_service import public_post
 
 materials_bp = Blueprint("materials", __name__, url_prefix="/materials")
 
@@ -168,11 +168,7 @@ def _validate_upload_file(image_file):
     if detected_type != allowed_extensions[ext]:
         raise ValueError("画像ファイルの形式を確認できませんでした。")
 
-    current_app.logger.info(
-        "[materials] uploading image filename=%s content_type=%s",
-        image_file.filename,
-        getattr(image_file, "content_type", ""),
-    )
+    current_app.logger.info("[materials] image validation succeeded")
 
 
 
@@ -229,7 +225,7 @@ def clean_upload_jobs(public_ids=None):
                 if result.get("result") not in ("ok", "not found"):
                     continue
             except Exception:
-                current_app.logger.exception("[UPLOAD CLEANUP] failed")
+                current_app.logger.error("[UPLOAD CLEANUP] failed")
                 continue
         with _engine().begin() as conn:
             conn.execute(sql_delete(image_upload_jobs).where(image_upload_jobs.c.public_id == public_id))
@@ -249,7 +245,7 @@ def finish_upload_jobs(response):
             if remaining:
                 clean_upload_jobs(remaining)
         except Exception:
-            current_app.logger.exception("[UPLOAD CLEANUP] deferred to scheduled job")
+            current_app.logger.error("[UPLOAD CLEANUP] deferred to scheduled job")
     return response
 
 
@@ -500,7 +496,7 @@ def _build_listing_items(display_filter, material_type_filter="all", material_re
                     "title": material.get("title", ""),
                     "image_url": image_urls[0] if image_urls else "",
                     "image_urls": image_urls,
-                    "location": public_location(material.get("location")),
+                    "location": public_post(material)["location"],
                     "status": material.get("status_label", "受付中"),
                     "effective_status": material.get("effective_status", POST_STATUS_ACTIVE),
                     "created_at": material.get("created_at", ""),
@@ -531,7 +527,7 @@ def _build_listing_items(display_filter, material_type_filter="all", material_re
                     "title": property_record.get("property_name", ""),
                     "image_url": image_urls[0] if image_urls else "",
                     "image_urls": image_urls,
-                    "location": public_location(property_record.get("location")),
+                    "location": public_post(property_record)["location"],
                     "status": property_record.get("status", ""),
                     "created_at": property_record.get("created_at", ""),
                     "registrant_name": property_record.get("display_name", ""),
@@ -625,6 +621,21 @@ def register_demolition():
     return render_template("materials/demolition_register.html")
 
 
+def _check_submission(form, kind, registration_endpoint):
+    key = form.get("submission_key", "")
+    if not re.fullmatch(r"[0-9a-f]{32}", key):
+        flash("投稿画面を更新しました。下書きを復元し、写真を選び直して再度お試しください。")
+        return redirect(url_for(registration_endpoint))
+    form["location_visibility"] = (
+        "settlement" if form.get("location_visibility") == "settlement" else "town"
+    )
+    if get_submitted_post(form["line_user_id"], kind, key):
+        session["completed_draft"] = {"kind": kind, "owner": form["line_user_id"]}
+        flash("この投稿は保存済みです。")
+        return redirect(url_for("materials.list_materials", **({"type": kind} if kind != "demolition" else {})))
+    return None
+
+
 @materials_bp.route("/submit", methods=["GET", "POST"])
 def submit():
     if request.method == "GET":
@@ -641,6 +652,10 @@ def submit():
         flash("LINEでの本人確認ができませんでした。LINEから画面を開き直してください。")
         return redirect(url_for("materials.register_material"))
     form["line_user_id"] = line_user_id
+
+    retry = _check_submission(form, "offer", "materials.register_material")
+    if retry is not None:
+        return retry
 
     profile = _registered_profile(line_user_id)
     if not profile:
@@ -695,7 +710,7 @@ def submit():
             flash(str(exc))
             return redirect(url_for("materials.register_material"))
         except Exception:
-            current_app.logger.exception("[materials.submit] cloudinary upload failed")
+            current_app.logger.error("[materials.submit] cloudinary upload failed")
             flash("写真を保存できませんでした。下書きを復元し、写真を選び直して再度お試しください。")
             return redirect(url_for("materials.register_material"))
 
@@ -705,14 +720,13 @@ def submit():
     form["image_url"] = final_image_urls[0] if final_image_urls else ""
     form["image_urls"] = json.dumps(final_image_urls, ensure_ascii=False)
     current_app.logger.info(
-        "[materials.submit] final image count before save=%s line_user_id=%s title=%s",
+        "[materials.submit] final image count before save=%s",
         len(final_image_urls),
-        form.get("line_user_id", ""),
-        form.get("title", ""),
     )
 
-    append_material(form)
-    _mark_uploads_saved()
+    _, created = save_post_once(form, "offer", form["submission_key"])
+    if created:
+        _mark_uploads_saved()
     flash("「材があります」を投稿しました。掲載期間は30日です。")
     session["completed_draft"] = {"kind": "offer", "owner": form["line_user_id"]}
     return redirect(url_for("materials.list_materials", type="offer"))
@@ -734,6 +748,10 @@ def submit_request():
         flash("LINEでの本人確認ができませんでした。LINEから画面を開き直してください。")
         return redirect(url_for("materials.register_request"))
     form["line_user_id"] = line_user_id
+
+    retry = _check_submission(form, "request", "materials.register_request")
+    if retry is not None:
+        return retry
 
     profile = _registered_profile(line_user_id)
     if not profile:
@@ -774,7 +792,7 @@ def submit_request():
         flash(str(exc))
         return redirect(url_for("materials.register_request"))
     except Exception:
-        current_app.logger.exception("[materials.requests.submit] cloudinary upload failed")
+        current_app.logger.error("[materials.requests.submit] cloudinary upload failed")
         flash("画像のアップロードに失敗しました。画像なしで投稿するか、再度お試しください。")
         return redirect(url_for("materials.register_request"))
 
@@ -783,8 +801,9 @@ def submit_request():
     form.pop("expires_at", None)
     form["image_url"] = final_image_urls[0] if final_image_urls else ""
     form["image_urls"] = json.dumps(final_image_urls, ensure_ascii=False)
-    append_material(form)
-    _mark_uploads_saved()
+    _, created = save_post_once(form, "request", form["submission_key"])
+    if created:
+        _mark_uploads_saved()
     flash("「材を探しています」を投稿しました。掲載期間は30日です。")
     session["completed_draft"] = {"kind": "request", "owner": form["line_user_id"]}
     return redirect(url_for("materials.list_materials", type="request"))
@@ -806,6 +825,10 @@ def submit_demolition():
         flash("LINEでの本人確認ができませんでした。LINEから画面を開き直してください。")
         return redirect(url_for("materials.register_demolition"))
     form["line_user_id"] = line_user_id
+
+    retry = _check_submission(form, "demolition", "materials.register_demolition")
+    if retry is not None:
+        return retry
 
     if not _registered_profile(line_user_id):
         flash("解体物件を登録する前に、マイページでユーザー情報を登録してください。")
@@ -846,14 +869,15 @@ def submit_demolition():
             flash(str(exc))
             return redirect(url_for("materials.register_demolition"))
         except Exception:
-            current_app.logger.exception("[demolitions.submit] cloudinary upload failed")
+            current_app.logger.error("[demolitions.submit] cloudinary upload failed")
             flash("画像のアップロードに失敗しました。画像なしで登録するか、再度お試しください。")
             return redirect(url_for("materials.register_demolition"))
 
     form["building_photo_url"] = final_image_urls[0] if final_image_urls else ""
     form["building_photo_urls"] = json.dumps(final_image_urls, ensure_ascii=False)
-    append_demolition_property(form)
-    _mark_uploads_saved()
+    _, created = save_post_once(form, "demolition", form["submission_key"])
+    if created:
+        _mark_uploads_saved()
     flash("解体物件を登録しました。")
     session["completed_draft"] = {"kind": "demolition", "owner": form["line_user_id"]}
     return redirect(url_for("materials.list_materials"))
@@ -999,7 +1023,7 @@ def update_demolition_entry(property_id):
         flash(str(exc))
         return redirect(url_for("materials.edit_demolition", property_id=property_id))
     except Exception:
-        current_app.logger.exception("[demolitions.update] cloudinary upload failed")
+        current_app.logger.error("[demolitions.update] cloudinary upload failed")
         flash("画像のアップロードに失敗しました。")
         return redirect(url_for("materials.edit_demolition", property_id=property_id))
 
@@ -1181,7 +1205,7 @@ def update_material_entry(material_id):
         except ValueError as exc:
             return jsonify({"ok": False, "message": str(exc)}), 400
         except Exception:
-            current_app.logger.exception("[materials.update] cloudinary upload failed")
+            current_app.logger.error("[materials.update] cloudinary upload failed")
             return jsonify({"ok": False, "message": "画像のアップロードに失敗しました。"}), 500
 
     existing_image_urls = _collect_image_urls(existing, "image_url", "image_urls")

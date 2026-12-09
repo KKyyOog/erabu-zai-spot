@@ -24,6 +24,8 @@
 
   <form method="post" action="{{ url_for('materials.submit') }}" enctype="multipart/form-data" data-draft-kind="offer" data-requires-user-registration hidden>
     <input type="hidden" name="line_user_id" id="line_user_id">
+    <input type="hidden" name="submission_key" value="{{ new_submission_key() }}">
+    <input type="hidden" name="location_visibility" value="settlement">
     <input type="hidden" name="display_name" id="display_name">
 
     <label for="post-title">タイトル（品名・特徴） <span class="required-label">必須</span></label>
@@ -52,7 +54,7 @@
 
     <fieldset class="form-fieldset location-choice" data-location-choice data-profile-location="">
       <legend>受け渡し場所（詳しい住所は非公開） <span class="required-label">必須</span></legend>
-      <p class="hint">公開する場所は町名までです。詳しい住所は、問い合わせ相手と連絡を取り合って共有してください。</p>
+      <p class="hint">公開する場所は町名・字名（集落名）までです。郵便番号・番地・建物名は非公開です。詳しい場所は問い合わせ相手と個別に共有してください。</p>
       <div class="location-choice__options">
         <label class="location-choice__option">
           <input type="radio" name="location_source" value="profile" checked>

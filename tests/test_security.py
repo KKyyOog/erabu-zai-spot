@@ -21,6 +21,33 @@ class SecurityTestCase(unittest.TestCase):
     authenticate = fixtures.WorkflowTestCase.authenticate
     post_form = fixtures.WorkflowTestCase.post_form
 
+    def test_refresh_csrf_recovers_stale_form_without_bypassing_validation(self):
+        self.authenticate("csrf-owner")
+        with self.client.session_transaction() as saved:
+            saved["_csrf_token"] = "new-session-token"
+        data = {"line_user_id": "csrf-owner", "display_name": "登録者",
+                "address": "和泊町", "transport_info": "軽トラック",
+                "_csrf_token": self.csrf_token}
+        self.assertEqual(self.client.post("/users/me/save", data=data).status_code, 400)
+        response = self.client.get("/link/csrf")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertEqual(response.json["csrf_token"], "new-session-token")
+        self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+        data["_csrf_token"] = response.json["csrf_token"]
+        self.assertEqual(self.client.post("/users/me/save", data=data).status_code, 302)
+        with self.app.app_context():
+            self.assertIsNotNone(db.get_user_by_line_user_id("csrf-owner"))
+
+    def test_refresh_csrf_initializes_missing_token_without_authenticating(self):
+        response = self.client.get("/link/csrf")
+        token = response.json["csrf_token"]
+        self.assertTrue(token)
+        self.assertEqual(self.client.get("/link/csrf").json["csrf_token"], token)
+        with self.client.session_transaction() as saved:
+            self.assertEqual(saved["_csrf_token"], token)
+            self.assertNotIn("line_user_id", saved)
+
     def test_temporary_verification_failure_preserves_session(self):
         from app.services.line_auth_service import LineAuthUnavailable
         self.app.config["LINE_LOGIN_ENABLED"] = True

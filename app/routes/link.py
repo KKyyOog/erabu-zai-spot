@@ -329,6 +329,17 @@ def friendship_status():
     })
 
 
+@link_bp.route("/csrf", methods=["GET"])
+def csrf_status():
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    response = jsonify({"csrf_token": token})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @link_bp.route("/session", methods=["GET"])
 def session_status():
     line_user_id = (session.get("line_user_id") or "").strip()

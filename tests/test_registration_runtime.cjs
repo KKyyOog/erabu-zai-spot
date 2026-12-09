@@ -5,6 +5,75 @@ const vm = require('node:vm');
 const path = require('node:path');
 const read = name => fs.readFileSync(path.join(__dirname, '../app/static/js', name), 'utf8');
 
+test('preview only exposes verified settlement names from full addresses', () => {
+  const cases = JSON.parse(fs.readFileSync(path.join(__dirname, 'location_cases.json'), 'utf8'));
+  const context = vm.createContext({window: {PUBLIC_SETTLEMENTS: {
+    '和泊町': ['国頭', '上手々知名', '和', '和泊'], '知名町': ['田皆'],
+  }}});
+  vm.runInContext(read('public_location.js'), context);
+  for (const [value, expected] of cases) assert.equal(context.window.publicLocation(value), expected, value);
+});
+
+test('CSRF refresh replaces the page token before updating the form', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../app/templates/base.html'), 'utf8');
+  const start = source.indexOf('window.refreshCsrfToken =');
+  const end = source.indexOf('\n    };', start) + 7;
+  const form = {}, requests = [];
+  let updated = 0;
+  const context = vm.createContext({AbortController, setTimeout, clearTimeout, window: {CSRF_TOKEN: 'stale', ensureCsrfToken(target) {
+    assert.equal(target, form);
+    assert.equal(this.CSRF_TOKEN, 'current');
+    updated++;
+  }}, fetch: async (url, options) => {
+    requests.push({url, options});
+    return {ok: true, json: async () => ({csrf_token: 'current'})};
+  }});
+  vm.runInContext(source.slice(start, end), context);
+  await context.window.refreshCsrfToken(form);
+  assert.equal(updated, 1);
+  assert.equal(requests[0].url, '/link/csrf');
+  assert.equal(requests[0].options.credentials, 'same-origin');
+  assert.equal(requests[0].options.cache, 'no-store');
+  context.fetch = async () => ({ok: true, json: async () => ({})});
+  await assert.rejects(context.window.refreshCsrfToken(form));
+  assert.equal(updated, 1);
+});
+
+test('CSRF refresh aborts a stalled request or body, clears timers, and permits retry', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../app/templates/base.html'), 'utf8');
+  const start = source.indexOf('window.refreshCsrfToken =');
+  const end = source.indexOf('\n    };', start) + 7;
+  for (const stage of ['request', 'body']) {
+    let timeout, cleared = 0, updated = 0, signal;
+    const context = vm.createContext({AbortController,
+      setTimeout(fn, ms) { assert.equal(ms, 10000); timeout = fn; return 1; },
+      clearTimeout(id) { assert.equal(id, 1); cleared++; },
+      window: {CSRF_TOKEN: 'old', ensureCsrfToken() { updated++; }},
+      fetch: async (_, options) => {
+        signal = options.signal;
+        const pending = () => new Promise((resolve, reject) => {
+          if (signal.aborted) { reject(new Error('aborted')); return; }
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        });
+        return stage === 'request' ? pending() : {ok: true, json: pending};
+      },
+    });
+    vm.runInContext(source.slice(start, end), context);
+    const pending = context.window.refreshCsrfToken({});
+    await Promise.resolve();
+    timeout();
+    await assert.rejects(pending, /aborted/);
+    assert.equal(signal.aborted, true);
+    assert.equal(cleared, 1);
+    assert.equal(context.window.CSRF_TOKEN, 'old');
+    assert.equal(updated, 0);
+    context.fetch = async () => ({ok: true, json: async () => ({csrf_token: 'new'})});
+    await context.window.refreshCsrfToken({});
+    assert.equal(cleared, 2);
+    assert.equal(updated, 1);
+  }
+});
+
 for (const scenario of [
   {name: 'registered', status: 200, body: {exists: true}, ready: true, state: 'registered'},
   {name: 'unregistered', status: 200, body: {exists: false}, state: 'unregistered', redirect: true},
@@ -83,6 +152,35 @@ test('registration location event fills the form without another profile request
   assert.equal(label.textContent, '和泊町 拠点');
 });
 
+test('custom location survives profile loading and switching through submission', () => {
+  const handlers = {}, formHandlers = {}, radioHandlers = [];
+  let source = 'profile';
+  const locationInput = {}, customPanel = {}, profileLabel = {};
+  const customInput = {value: '', addEventListener(name, handler) { handlers[name] = handler; }};
+  const root = {dataset: {}, closest: () => ({addEventListener(name, handler) { formHandlers[name] = handler; }}),
+    querySelectorAll: () => [0, 1].map(() => ({addEventListener(name, handler) { radioHandlers.push(handler); }})),
+    querySelector: selector => ({
+      'input[name="location"]': locationInput, '[data-custom-location-panel]': customPanel,
+      '[data-custom-location]': customInput, '[data-profile-location-label]': profileLabel,
+      'input[name="location_source"]:checked': {value: source},
+    })[selector]};
+  const context = vm.createContext({document: {querySelector: () => root},
+    window: {addEventListener(name, handler) { handlers[name] = handler; }}});
+  vm.runInContext(read('material_registration.js'), context);
+  source = 'custom'; radioHandlers[0]();
+  assert.equal(customInput.required, true);
+  assert.equal(customPanel.hidden, false);
+  customInput.value = '  知名町 別の現場  '; handlers.input();
+  handlers['user-registration-confirmed']({detail: {userId: 'owner', profileLocation: {address: '和泊町'}}});
+  assert.equal(locationInput.value, '知名町 別の現場');
+  source = 'profile'; radioHandlers[0]();
+  assert.equal(locationInput.value, '和泊町');
+  assert.equal(customInput.required, false);
+  source = 'custom'; radioHandlers[0]();
+  formHandlers.submit({preventDefault() { throw new Error('valid custom location rejected'); }});
+  assert.equal(locationInput.value, '知名町 別の現場');
+});
+
 test('confirmation waits for image preparation and prevents duplicate submission', async () => {
   const nodes = [];
   const node = tag => ({tag, handlers: {}, children: [], textContent: '',
@@ -100,7 +198,8 @@ test('confirmation waits for image preparation and prevents duplicate submission
     if (!event.defaultPrevented) sent++;
   };
   const context = vm.createContext({
-    window: {addEventListener() {}, preparePostImages: () => { prepared++; return pending; }},
+    window: {addEventListener() {}, preparePostImages: () => { prepared++; return pending; },
+      refreshCsrfToken: async target => { assert.equal(target, form); assert.equal(sent, 0); }},
     document: {querySelectorAll: () => [form], querySelector: () => node('main'),
       createElement: tag => { const result = node(tag); nodes.push(result); return result; }},
     URL: {revokeObjectURL() {}}, queueMicrotask,
@@ -118,4 +217,12 @@ test('confirmation waits for image preparation and prevents duplicate submission
   release(); await first;
   assert.equal(sent, 1);
   assert.equal(confirm.disabled, false);
+  context.window.refreshCsrfToken = async () => { throw new Error('offline'); };
+  await confirm.handlers.click();
+  assert.equal(sent, 1);
+  assert.equal(confirm.disabled, false);
+  assert.equal(nodes.find(n => n.textContent.startsWith('送信の準備ができませんでした')).hidden, false);
+  context.window.refreshCsrfToken = async () => {};
+  await confirm.handlers.click();
+  assert.equal(sent, 2);
 });

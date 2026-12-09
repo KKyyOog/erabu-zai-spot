@@ -113,6 +113,7 @@ def create_app():
 
     @app.context_processor
     def inject_liff_id():
+        from app.services.location_service import PUBLIC_SETTLEMENTS
         def csrf_token():
             token = session.get("_csrf_token")
             if not token:
@@ -122,12 +123,14 @@ def create_app():
 
         return {
             "LIFF_ID": app.config["LIFF_ID"],
+            "PUBLIC_SETTLEMENTS": PUBLIC_SETTLEMENTS,
             "LINE_LOGIN_ENABLED": app.config["LINE_LOGIN_ENABLED"],
             "LIFF_DEBUG_LOGGING": app.config["LIFF_DEBUG_LOGGING"],
             "LIFF_DIAGNOSTIC_SCHEMA": DIAGNOSTIC_SCHEMA,
             "USER_INFO_CACHE_SECONDS": app.config["USER_INFO_CACHE_SECONDS"],
             "liff_url_for": liff_url_for,
             "csrf_token": csrf_token,
+            "new_submission_key": lambda: secrets.token_hex(16),
             "completed_draft": session.pop("completed_draft", None),
         }
 
@@ -195,10 +198,11 @@ def create_app():
         )
         if not expected_token or not supplied_token or not secrets.compare_digest(expected_token, supplied_token):
             app.logger.warning(
-                "[CSRF] rejected method=%s path=%s endpoint=%s",
+                "[CSRF] rejected method=%s path=%s endpoint=%s reason=%s",
                 request.method,
                 request.path,
                 request.endpoint,
+                "session_token_missing" if not expected_token else "form_token_missing" if not supplied_token else "token_mismatch",
             )
             abort(400)
 
@@ -280,7 +284,7 @@ def create_app():
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline' https://static.line-scdn.net; "
             "style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: https:; "
+            "img-src 'self' data: blob: https:; "
             "connect-src 'self' https://api.line.me https://access.line.me https://*.line.me; "
             "frame-src https://liff.line.me https://access.line.me https://*.line.me; "
             "base-uri 'self'; "
@@ -291,5 +295,16 @@ def create_app():
     @app.route("/")
     def index():
         return render_template("users/me.html")
+
+    @app.route("/about")
+    def homepage():
+        from urllib.parse import quote
+
+        account_id = str(app.config.get("LINE_OFFICIAL_ACCOUNT_ID") or "").strip()
+        friend_url = (
+            "https://line.me/R/ti/p/" + quote(account_id, safe="")
+            if account_id else ""
+        )
+        return render_template("home.html", friend_url=friend_url)
 
     return app

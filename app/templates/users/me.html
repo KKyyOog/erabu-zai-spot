@@ -87,6 +87,7 @@
 
         <label>普段の活動場所・住所 <span class="required-label">必須</span></label>
         <input type="text" name="address" id="address" required placeholder="例：知名町、和泊町、現場名など">
+        <p class="hint">投稿の受け渡し場所に使う場合、町名・字名（集落名）まで公開します。郵便番号・番地・建物名は場所欄に表示しません。</p>
 
         <label>材を運ぶ方法 <span class="required-label">必須</span></label>
         <textarea name="transport_info" id="transport_info" rows="3" required placeholder="例：軽トラックで運べます／車がないので相談したいです"></textarea>
@@ -596,7 +597,7 @@
           <div>
             <label>受け渡し場所（詳しい住所は非公開） <span class="required-label">必須</span></label>
             <input type="text" name="location" required maxlength="300" value="${escapeHtml(material.location || '')}">
-            <p class="hint">公開する場所は町名までです。詳しい住所は相手と個別に共有してください。</p>
+            <p class="hint">公開する場所は${material.location_visibility === 'settlement' ? '町名・字名（集落名）' : '町名'}までです。郵便番号・番地・建物名は非公開です。</p>
           </div>
           <div>
             <label>寸法</label>

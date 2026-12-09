@@ -24,6 +24,8 @@
 
   <form method="post" action="{{ url_for('materials.submit_request') }}" enctype="multipart/form-data" data-draft-kind="request" data-requires-user-registration hidden>
     <input type="hidden" name="line_user_id" id="line_user_id">
+    <input type="hidden" name="submission_key" value="{{ new_submission_key() }}">
+    <input type="hidden" name="location_visibility" value="settlement">
     <input type="hidden" name="display_name" id="display_name">
 
     <label for="post-title">タイトル（品名・特徴） <span class="required-label">必須</span></label>

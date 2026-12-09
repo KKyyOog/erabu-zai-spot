@@ -88,6 +88,7 @@ class RegistrationPerformanceTests(unittest.TestCase):
         with patch('cloudinary.uploader.upload', side_effect=upload), patch('app.routes.materials._active_cloudinary_image_urls') as scan, patch('cloudinary.uploader.destroy') as destroy:
             response = self.client.post('/materials/submit', data={
                 '_csrf_token': self.csrf_token, 'line_user_id': 'owner',
+                'title': 'Photo upload', 'submission_key': 'a' * 32,
                 'material_type': '木材', 'quantity_level': '少量', 'location': '和泊町',
                 'image_files': self.photo(),
             })

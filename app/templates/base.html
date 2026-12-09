@@ -91,6 +91,7 @@
       online: navigator.onLine,
     });
     window.CSRF_TOKEN = {{ csrf_token()|tojson }};
+    window.PUBLIC_SETTLEMENTS = {{ PUBLIC_SETTLEMENTS|tojson }};
     window.LINE_LOGIN_ENABLED = {{ LINE_LOGIN_ENABLED|tojson }};
     window.USER_INFO_CACHE_SECONDS = {{ USER_INFO_CACHE_SECONDS|tojson }};
     window.getCachedUserRegistration = function getCachedUserRegistration(userId) {
@@ -146,6 +147,24 @@
         form.appendChild(input);
       }
       input.value = window.CSRF_TOKEN;
+    };
+    window.refreshCsrfToken = async function refreshCsrfToken(form) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const response = await fetch('/link/csrf', {
+          credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('CSRF token refresh failed');
+        const data = await response.json();
+        if (typeof data.csrf_token !== 'string' || !data.csrf_token) {
+          throw new Error('CSRF token is missing');
+        }
+        window.CSRF_TOKEN = data.csrf_token;
+        window.ensureCsrfToken(form);
+      } finally {
+        clearTimeout(timer);
+      }
     };
     document.addEventListener("DOMContentLoaded", function () {
       document.querySelectorAll("form").forEach(window.ensureCsrfToken);
@@ -274,9 +293,10 @@
     {% include '_usage_guide.html' %}
   </main>
   <script>window.COMPLETED_DRAFT = {{ completed_draft|tojson }};</script>
-  <script src="{{ url_for('static', filename='js/ui.js', v='20260913-beginner') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/ui.js', v='20261209-submission') }}" defer></script>
   <script src="{{ url_for('static', filename='js/photo_controls.js', v='20260913') }}" defer></script>
   <script src="{{ url_for('static', filename='js/image_upload.js', v='20260911') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/post_preview.js', v='20260913-beginner') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/public_location.js', v='20260915-settlement') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/post_preview.js', v='20260915-settlement') }}" defer></script>
 </body>
 </html>

@@ -5,6 +5,36 @@ const vm = require('node:vm');
 const path = require('node:path');
 const read = name => fs.readFileSync(path.join(__dirname, '../app/static/js', name), 'utf8');
 
+test('draft restore retains the submission key after an uncertain save response', () => {
+  const nodes = [], handlers = {};
+  const key = 'erabu-post-draft-v2:offer:owner';
+  let saved = JSON.stringify({savedAt: Date.now(), values: [], submissionKey: 'a'.repeat(32)});
+  const submission = {value: 'b'.repeat(32)};
+  const form = {dataset: {draftKind: 'offer'},
+    querySelector: selector => selector.includes('line_user_id') ? {value: 'owner'} : submission,
+    querySelectorAll: () => [], prepend() {},
+    addEventListener(name, fn) { handlers[name] = fn; },
+  };
+  const document = {querySelectorAll: selector => selector.includes('data-draft-kind') ? [form] : [],
+    querySelector: () => ({}), addEventListener() {},
+    createElement() {
+      const node = {setAttribute() {}, append() {}, remove() {}, handlers: {},
+        addEventListener(name, fn) { this.handlers[name] = fn; }};
+      nodes.push(node); return node;
+    },
+  };
+  const context = vm.createContext({document, queueMicrotask,
+    window: {addEventListener() {}}, MutationObserver: class {observe() {}},
+    sessionStorage: {getItem(k) { assert.equal(k, key); return saved; },
+      setItem(k, value) { assert.equal(k, key); saved = value; }, removeItem() {}},
+  });
+  vm.runInContext(read('ui.js'), context);
+  nodes.find(node => node.textContent === '前回の続きを入力する').handlers.click();
+  assert.equal(submission.value, 'a'.repeat(32));
+  handlers.input();
+  assert.equal(JSON.parse(saved).submissionKey, 'a'.repeat(32));
+});
+
 function ui() {
   const handlers = {}, errors = new Map(), jobs = [];
   const document = {

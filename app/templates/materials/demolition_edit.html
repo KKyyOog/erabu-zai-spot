@@ -38,7 +38,7 @@
     <input type="text" name="property_name" value="{{ property_record.property_name }}" required>
 
     <label>所在地（詳しい住所は非公開） <span class="required-label">必須</span></label>
-    <p class="hint">公開する場所は町名までです。詳しい住所は見学相手と個別に共有してください。</p>
+    <p class="hint">公開する場所は{{ '町名・字名（集落名）' if property_record.location_visibility == 'settlement' else '町名' }}までです。郵便番号・番地・建物名は非公開です。詳しい場所は見学相手と個別に共有してください。</p>
     <input type="text" name="location" value="{{ property_record.location }}" required>
 
     <label>所有者</label>
