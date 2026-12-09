@@ -855,7 +855,7 @@ class WorkflowTestCase(unittest.TestCase):
         request_page = self.client.get(
             "/materials/register/request"
         ).get_data(as_text=True)
-        self.assertIn("材を探しています", request_page)
+        self.assertIn("材さがし", request_page)
         self.assertIn('name="description"', request_page)
         self.assertIn('name="image_files"', request_page)
         self.assertNotIn('name="image_urls_text"', request_page)
@@ -864,8 +864,8 @@ class WorkflowTestCase(unittest.TestCase):
         selection_page = self.client.get("/materials/register").get_data(
             as_text=True
         )
-        self.assertIn("材を譲りたい", selection_page)
-        self.assertIn("探している材を知らせたい", selection_page)
+        self.assertIn("材わたし", selection_page)
+        self.assertIn("材さがし", selection_page)
         self.assertIn("解体予定物件を登録する", selection_page)
 
     def test_profile_scope_authenticates_and_uses_one_database_query(self):

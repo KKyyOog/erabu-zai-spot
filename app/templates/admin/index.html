@@ -36,7 +36,7 @@
       {% for material in materials %}
         <tr data-admin-row data-status="{{ material.effective_status }}" data-search="{{ [material.material_id, material.title, material.material_type, material.location, material.status_label]|join(' ') }}">
           <td>{{ material.material_id }}</td>
-          <td>{{ '探しています' if material.post_type == 'request' else '材があります' }}</td>
+          <td>{{ '材さがし' if material.post_type == 'request' else '材わたし' }}</td>
           <td>{{ material.title }}</td>
           <td>{{ material.material_type }}</td>
           <td>{{ material.location }}</td>

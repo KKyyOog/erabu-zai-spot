@@ -17,6 +17,34 @@ class UiFlowTestCase(unittest.TestCase):
     post_form = fixtures.WorkflowTestCase.post_form
     add_user = fixtures.WorkflowTestCase.add_user
 
+    def test_bottom_navigation_and_help_destinations(self):
+        destinations = {
+            '/materials/list': 'すぽっと',
+            '/materials/register/request': '材さがし',
+            '/materials/register/material': '材わたし',
+            '/users/me': 'マイページ',
+            '/help': 'ヘルプ',
+        }
+        for path, label in destinations.items():
+            with self.subTest(path=path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                html = response.get_data(as_text=True)
+                navigation = re.search(r'<nav class="main-navigation".*?</nav>', html, re.S).group()
+                current = re.search(r'<a [^>]*aria-current="page"[^>]*>(.*?)</a>', navigation, re.S).group(1)
+                self.assertIn(f'>{label}</span>', current)
+                self.assertEqual(navigation.count('aria-current="page"'), 1)
+                self.assertEqual(navigation.count('<a '), 5)
+                self.assertEqual(navigation.count('<svg '), 5)
+                for destination in destinations:
+                    self.assertIn(f'href="{destination}"', navigation)
+        guide = self.client.get('/guide').get_data(as_text=True)
+        help_page = self.client.get('/help').get_data(as_text=True)
+        for html in (guide, help_page):
+            self.assertIn('使い方・困ったとき', html)
+            self.assertIn('余っている材は「材わたし」', html)
+            self.assertIn('初めての登録・画面が進まないとき', html)
+
     def test_public_listing_and_detail_hide_street_address(self):
         with self.app.app_context():
             entry = db.append_material({
@@ -129,7 +157,7 @@ class UiFlowTestCase(unittest.TestCase):
             self.assertEqual(db.get_public_listing_page("all", "all", 1, query="%")[2], [])
         response = self.client.get("/materials/list", query_string={"q": "ドア", "area": "和泊町"})
         text = response.get_data(as_text=True)
-        self.assertEqual(text.count('aria-label="一覧のページ切り替え"'), 2)
+        self.assertEqual(text.count('aria-label="すぽっとのページ切り替え"'), 2)
         self.assertIn('name="return_q" value="ドア"', text)
         self.assertIn('name="return_area" value="和泊町"', text)
 

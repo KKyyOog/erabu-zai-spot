@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 
 {% block content %}
-<p class="back-link"><a href="{{ url_for('materials.list_materials') }}">材の一覧に戻る</a></p>
+<p class="back-link"><a href="{{ url_for('materials.list_materials') }}">すぽっとに戻る</a></p>
 <article class="card">
   <p class="entry-badge demolition">解体物件</p>
   <h2>{{ property_record.property_name or property_record.location or '物件名未設定' }}</h2>

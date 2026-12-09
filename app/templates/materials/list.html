@@ -2,7 +2,7 @@
 
 {% block content %}
 <section class="listing-page">
-  <h2>材を探す</h2>
+  <h2>すぽっと</h2>
   <p class="page-intro">気になる投稿の緑の「＋」を押すと、内容の確認や問い合わせができます。</p>
   {% if inquiry_result %}
   <aside class="next-step-card" role="status">
@@ -25,8 +25,8 @@
 
   <nav class="filter-tabs listing-filter-tabs" aria-label="投稿タイプで絞り込み">
     <a class="{{ 'active' if display_filter == 'all' else '' }}" {% if display_filter == 'all' %}aria-current="true"{% endif %} href="{{ listing_url(type='all', material_type='all') }}">すべて</a>
-    <a class="offer-filter {{ 'active' if display_filter == 'offer' else '' }}" {% if display_filter == 'offer' %}aria-current="true"{% endif %} href="{{ listing_url(type='offer', material_type=material_type_filter) }}">材があります</a>
-    <a class="request-filter {{ 'active' if display_filter == 'request' else '' }}" {% if display_filter == 'request' %}aria-current="true"{% endif %} href="{{ listing_url(type='request', material_type=material_type_filter) }}">探しています</a>
+    <a class="offer-filter {{ 'active' if display_filter == 'offer' else '' }}" {% if display_filter == 'offer' %}aria-current="true"{% endif %} href="{{ listing_url(type='offer', material_type=material_type_filter) }}">材わたし</a>
+    <a class="request-filter {{ 'active' if display_filter == 'request' else '' }}" {% if display_filter == 'request' %}aria-current="true"{% endif %} href="{{ listing_url(type='request', material_type=material_type_filter) }}">材さがし</a>
     <a class="{{ 'active' if display_filter == 'demolitions' else '' }}" {% if display_filter == 'demolitions' %}aria-current="true"{% endif %} href="{{ listing_url(type='demolitions', material_type='all') }}">解体物件</a>
   </nav>
 
@@ -69,7 +69,7 @@
 
             <div class="listing-card__body">
               <p class="entry-badge {{ 'request' if item.post_type == 'request' else 'offer' }}">
-                {{ '探しています' if item.post_type == 'request' else '材があります' }}
+                {{ '材さがし' if item.post_type == 'request' else '材わたし' }}
               </p>
               <h3>{{ item.title }}</h3>
               <button class="listing-detail-plus" type="button" data-open-dialog="{{ dialog_id }}" aria-haspopup="dialog" aria-controls="{{ dialog_id }}" aria-label="{{ item.title }}を詳しく見る" title="詳しく見る"><span aria-hidden="true">＋</span></button>
@@ -105,7 +105,7 @@
                 <header class="listing-detail__header">
                   <div class="badge-row">
                     <p class="entry-badge {{ 'request' if item.post_type == 'request' else 'offer' }}">
-                      {{ '探しています' if item.post_type == 'request' else '材があります' }}
+                      {{ '材さがし' if item.post_type == 'request' else '材わたし' }}
                     </p>
                     <span class="status-badge">{{ item.status }}</span>
                   </div>
@@ -239,7 +239,7 @@
       <p>条件を広げるか、探している材を投稿して情報を待つことができます。</p>
       <div class="flow-actions">
         <a class="button-link secondary-button" href="{{ url_for('materials.list_materials') }}">条件を解除する</a>
-        <a class="button-link" href="{{ url_for('materials.register_request') }}">「探しています」を投稿する</a>
+        <a class="button-link" href="{{ url_for('materials.register_request') }}">「材さがし」を投稿する</a>
       </div>
     </div>
   {% endif %}

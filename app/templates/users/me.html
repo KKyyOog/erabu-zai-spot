@@ -403,7 +403,7 @@
     if (!currentMaterials.length) {
       container.innerHTML = `
         <div class="empty-state">
-          <p>まだ材の投稿がありません。</p>
+          <p>まだ「材さがし」「材わたし」の投稿がありません。</p>
           <a class="button-link compact" href="/materials/register">投稿する</a>
         </div>
       `;
@@ -441,7 +441,7 @@
       <div class="history-card material-history-item" id="material-card-${escapeHtml(material.material_id)}">
         <div class="history-card__header">
           <div class="history-card__title">
-            <span class="entry-badge ${isRequest ? 'request' : 'offer'}">${isRequest ? '探しています' : '材があります'}</span>
+            <span class="entry-badge ${isRequest ? 'request' : 'offer'}">${isRequest ? '材さがし' : '材わたし'}</span>
             <h4>${escapeHtml(material.title || '名称未設定')}</h4>
           </div>
           <div>
@@ -693,7 +693,7 @@
     const container = document.getElementById('matching-history-container');
     const userId = document.getElementById('line_user_id').value;
     if (!history || !history.length) {
-      container.innerHTML = '<div class="empty-state"><h4>まだ問い合わせはありません</h4><p>気になる材に問い合わせると、ここで連絡先や進み具合を確認できます。</p><a class="button-link" href="/materials/list">材の一覧を見る</a></div>';
+      container.innerHTML = '<div class="empty-state"><h4>まだ問い合わせはありません</h4><p>気になる材に問い合わせると、ここで連絡先や進み具合を確認できます。</p><a class="button-link" href="/materials/list">すぽっとを見る</a></div>';
       return;
     }
     const render = match => {
@@ -1031,7 +1031,7 @@
       }
     } catch (error) {
       console.warn('Failed to load user activity:', error);
-      const message = '<p class="hint">一覧の読み込みに失敗しました。画面を開き直してください。</p>';
+      const message = '<p class="hint">投稿の読み込みに失敗しました。画面を開き直してください。</p>';
       document.getElementById('materials-container').innerHTML = message;
       document.getElementById('demolitions-container').innerHTML = message;
       document.getElementById('matching-history-container').innerHTML = message;

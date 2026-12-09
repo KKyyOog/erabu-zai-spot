@@ -296,6 +296,14 @@ def create_app():
     def index():
         return render_template("users/me.html")
 
+    @app.route("/guide")
+    def usage_guide():
+        return render_template("help.html")
+
+    @app.route("/help")
+    def help_page():
+        return render_template("help.html")
+
     @app.route("/about")
     def homepage():
         from urllib.parse import quote

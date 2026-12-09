@@ -2,8 +2,9 @@
 
 {% block content %}
 <section class="card post-form-card request-form-card">
-  <p class="entry-badge request">材を探しています</p>
-  <h2>探している材を知らせる</h2>
+  <p class="entry-badge request">材さがし</p>
+  <h2>材さがし</h2>
+  <p class="page-intro">ほしい材を投稿して、持っている人からの情報を待ちます。</p>
   <p class="hint">用途や必要な形が分かる程度で大丈夫です。</p>
 
   {% include "materials/_post_steps.html" %}
@@ -30,7 +31,7 @@
 
     <label for="post-title">タイトル（品名・特徴） <span class="required-label">必須</span></label>
     <input id="post-title" type="text" name="title" required maxlength="200" placeholder="例：棚づくり用の杉板を探しています" aria-describedby="post-title-hint">
-    <p id="post-title-hint" class="hint">探している材が分かる名前を入力してください。一覧にこのタイトルが表示されます。</p>
+    <p id="post-title-hint" class="hint">探している材が分かる名前を入力してください。すぽっとにこのタイトルが表示されます。</p>
 
     <label>探している材の種類 <span class="required-label">必須</span></label>
     <select name="material_type" required>

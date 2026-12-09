@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>えらぶ材すぽっと</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20260914-compact-search') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261209-icon-nav') }}">
   <script>
     window.LIFF_DEBUG_LOGGING = {{ LIFF_DEBUG_LOGGING|tojson }};
     window.LIFF_DIAGNOSTIC_SCHEMA = {{ LIFF_DIAGNOSTIC_SCHEMA|tojson }};
@@ -259,19 +259,10 @@
     </div>
   </div>
   <header class="site-header">
-    <h1>えらぶ材すぽっと</h1>
-    <p>沖永良部島の材を、必要な人へ。</p>
+    <a href="{{ url_for('materials.list_materials') }}">えらぶ材すぽっと</a>
   </header>
 
-  <nav class="main-navigation" aria-label="メインメニュー">
-    {% set active_section = 'me' if request.path == '/' or request.path.startswith('/users') else ('post' if 'register' in request.path else 'browse') %}
-    <a href="{{ url_for('materials.list_materials') }}" {% if active_section == 'browse' %}aria-current="page"{% endif %}>材を探す</a>
-    <a href="{{ url_for('materials.register') }}" {% if active_section == 'post' %}aria-current="page"{% endif %}>投稿する</a>
-    <a href="{{ url_for('users.me') }}" {% if active_section == 'me' %}aria-current="page"{% endif %}>マイページ</a>
-  </nav>
-
   <main class="container" id="main-content" tabindex="-1">
-    <div class="page-help-link"><a href="#usage-guide">使い方・困ったとき</a></div>
     {% with messages = get_flashed_messages() %}
       {% if messages %}
         <div class="flash" role="status" aria-live="polite">
@@ -290,8 +281,16 @@
     </aside>
     {% endif %}
     {% block content %}{% endblock %}
-    {% include '_usage_guide.html' %}
   </main>
+  <nav class="main-navigation" aria-label="メインメニュー">
+    {% set active_section = 'help' if request.endpoint in ['usage_guide', 'help_page'] else 'me' if request.path == '/' or request.path.startswith('/users') else 'request' if request.path == '/materials/register/request' else 'offer' if request.path == '/materials/register/material' else 'browse' if request.path.startswith('/materials') and 'register' not in request.path else '' %}
+    {% for section, endpoint, label in [('browse', 'materials.list_materials', 'すぽっと'), ('request', 'materials.register_request', '材さがし'), ('offer', 'materials.register_material', '材わたし'), ('me', 'users.me', 'マイページ'), ('help', 'help_page', 'ヘルプ')] %}
+    <a href="{{ url_for(endpoint) }}" {% if section == 'help' %}aria-label="使い方・困ったとき（ヘルプ）"{% endif %} {% if active_section == section %}aria-current="page"{% endif %}>
+      {% include '_navigation_icon.html' %}
+      <span class="main-navigation__label">{{ label }}</span>
+    </a>
+    {% endfor %}
+  </nav>
   <script>window.COMPLETED_DRAFT = {{ completed_draft|tojson }};</script>
   <script src="{{ url_for('static', filename='js/ui.js', v='20261209-submission') }}" defer></script>
   <script src="{{ url_for('static', filename='js/photo_controls.js', v='20260913') }}" defer></script>

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
 {% block content %}
-<p class="back-link"><a href="{{ url_for('materials.list_materials') }}">材の一覧に戻る</a></p>
+<p class="back-link"><a href="{{ url_for('materials.list_materials') }}">すぽっとに戻る</a></p>
 <article class="card {{ 'request-post' if material.post_type == 'request' else 'offer-post' }}">
   <div class="badge-row">
     <p class="entry-badge {{ 'request' if material.post_type == 'request' else 'offer' }}">
-      {{ '材を探しています' if material.post_type == 'request' else '材があります' }}
+      {{ '材さがし' if material.post_type == 'request' else '材わたし' }}
     </p>
     <span class="status-badge">{{ material.status_label }}</span>
   </div>

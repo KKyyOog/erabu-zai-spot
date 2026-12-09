@@ -698,7 +698,7 @@ def submit():
         return redirect(url_for("materials.register_material"))
 
     if not image_files and not input_image_urls:
-        flash("「材があります」の投稿には写真を1枚以上登録してください。")
+        flash("「材わたし」の投稿には写真を1枚以上登録してください。")
         return redirect(url_for("materials.register_material"))
 
     if image_files:
@@ -727,7 +727,7 @@ def submit():
     _, created = save_post_once(form, "offer", form["submission_key"])
     if created:
         _mark_uploads_saved()
-    flash("「材があります」を投稿しました。掲載期間は30日です。")
+    flash("「材わたし」を投稿しました。掲載期間は30日です。")
     session["completed_draft"] = {"kind": "offer", "owner": form["line_user_id"]}
     return redirect(url_for("materials.list_materials", type="offer"))
 
@@ -804,7 +804,7 @@ def submit_request():
     _, created = save_post_once(form, "request", form["submission_key"])
     if created:
         _mark_uploads_saved()
-    flash("「材を探しています」を投稿しました。掲載期間は30日です。")
+    flash("「材さがし」を投稿しました。掲載期間は30日です。")
     session["completed_draft"] = {"kind": "request", "owner": form["line_user_id"]}
     return redirect(url_for("materials.list_materials", type="request"))
 
@@ -1216,7 +1216,7 @@ def update_material_entry(material_id):
     ):
         return jsonify({
             "ok": False,
-            "message": "「材があります」の写真をすべて外すことはできません。",
+            "message": "「材わたし」の写真をすべて外すことはできません。",
         }), 400
 
     generated_title_suffix = (

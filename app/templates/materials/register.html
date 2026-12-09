@@ -2,8 +2,9 @@
 
 {% block content %}
 <section class="card post-form-card offer-form-card">
-  <p class="entry-badge offer">材があります</p>
-  <h2>余っている材を知らせる</h2>
+  <p class="entry-badge offer">材わたし</p>
+  <h2>材わたし</h2>
+  <p class="page-intro">余っている材を投稿して、使ってくれる人を探します。</p>
   <p class="hint">タイトル・写真・材種・量・受け渡し場所を入力して投稿できます。</p>
 
   {% include "materials/_post_steps.html" %}
@@ -30,7 +31,7 @@
 
     <label for="post-title">タイトル（品名・特徴） <span class="required-label">必須</span></label>
     <input id="post-title" type="text" name="title" required maxlength="200" placeholder="例：杉の角材 10本、取り外した木製ドア" aria-describedby="post-title-hint">
-    <p id="post-title-hint" class="hint">何の材か分かる名前を入力してください。一覧にこのタイトルが表示されます。</p>
+    <p id="post-title-hint" class="hint">何の材か分かる名前を入力してください。すぽっとにこのタイトルが表示されます。</p>
 
     <label>写真を撮る・保存した写真を選ぶ <span class="required-label">必須</span></label>
     <input type="file" name="image_files" accept="image/*" multiple required data-max-files="6">
