@@ -1887,7 +1887,7 @@ summary { min-height: 48px; box-sizing: border-box; padding-block: 12px; cursor:
 /* Persistent navigation, with room for device safe areas and focused fields. */
 html { scroll-padding-bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }
 body { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
-.site-header { padding: 10px 16px; background: #f6f3ea; color: #466642; text-align: left; }
+.site-header { padding: 10px 16px; background: #e7eddf; border-bottom: 1px solid #d4ddcb; color: #466642; text-align: left; }
 .site-header > a { color: inherit; font-size: 16px; font-weight: 700; text-decoration: none; }
 .main-navigation {
   position: fixed; inset: auto 0 0; z-index: 20;
@@ -1904,3 +1904,8 @@ body { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
   .main-navigation { gap: 2px; padding-left: 4px; padding-right: 4px; }
   .main-navigation a { font-size: 12px; }
 }
+
+.support-contact__actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.support-contact__actions button { width: auto; margin: 0; }
+.support-contact textarea { box-sizing: border-box; width: 100%; }
+#support-status { line-height: 1.7; }
