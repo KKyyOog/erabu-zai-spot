@@ -1,8 +1,8 @@
 body {
   margin: 0;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background: #f6f3ea;
-  color: #2f2a23;
+  background: #fff;
+  color: #262a27;
 }
 
 .site-header {
@@ -31,7 +31,7 @@ body {
   background: white;
   border-radius: 8px;
   padding: 20px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+  border: 1px solid #e3e6e2;
   margin-bottom: 20px;
 }
 
@@ -55,7 +55,7 @@ body {
   border-radius: 12px;
   color: inherit;
   text-decoration: none;
-  background: #fffdf7;
+  background: #fff;
 }
 
 .choice-card:hover {
@@ -1096,23 +1096,20 @@ td {
   min-width: 0;
   overflow: hidden;
   background: white;
-  border: 1px solid #ded7c8;
-  border-radius: 8px;
-  box-shadow: 0 5px 18px rgba(47, 42, 35, 0.07);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
+  border: 0;
+  border-radius: 0;
 }
 
 .listing-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 28px rgba(47, 42, 35, 0.12);
+  box-shadow: none;
 }
 
 .listing-card.offer-card {
-  border-top: 4px solid #6f965f;
+  border-top: 0;
 }
 
 .listing-card.request-card {
-  border-top: 4px solid #d78331;
+  border-top: 0;
 }
 
 .listing-card__image {
@@ -1122,8 +1119,8 @@ td {
   height: clamp(120px, 28vw, 260px);
   flex: 0 0 auto;
   overflow: hidden;
-  background: #ebe6da;
-  color: #6f6759;
+  background: #f2f3f1;
+  color: #666d66;
   font-size: 14px;
   font-weight: 700;
 }
@@ -1982,3 +1979,33 @@ body { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
 }
 .next-step-card > .post-stage { display: inline-block; }
 .post-form-heading ~ form > label:first-of-type { margin-top: 0; }
+
+/* Quiet surfaces keep photos, titles and the current destination prominent. */
+.site-header { background: #fff; color: #304b2c; border-color: #e3e6e2; padding-block: 14px; }
+.main-navigation { background: #fff; border-color: #e3e6e2; box-shadow: none; }
+.main-navigation a { color: #646b65; border-radius: 0; font-weight: 400; }
+.main-navigation a[aria-current="page"] { background: transparent; color: #304b2c; font-weight: 700; }
+.main-navigation a[aria-current="page"] .main-navigation__icon { stroke-width: 2.5; }
+.main-navigation a[aria-current="page"] .main-navigation__label { text-decoration: underline; text-underline-offset: 4px; }
+.listing-page > h2 { color: #262a27; font-size: 24px; margin-bottom: 16px; }
+.listing-page > .listing-filter-tabs { gap: 0; border-bottom: 1px solid #e3e6e2; }
+.listing-page > .listing-filter-tabs a { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; color: #646b65; text-decoration: none; }
+.listing-page > .listing-filter-tabs a.active { border-bottom-color: #304b2c; background: transparent; color: #304b2c; font-weight: 700; }
+.listing-filters summary { border: 0; border-radius: 0; background: transparent; padding-inline: 0; font-weight: 400; color: #464d47; }
+.listing-filter-form { background: #f6f7f5; border-radius: 4px; }
+.listing-card > .listing-card__image { border-radius: 4px; }
+.listing-card > .listing-card__body { padding: 10px 0 0; gap: 6px; }
+.listing-card > .listing-card__body h3 { font-size: 17px; line-height: 1.5; }
+.listing-card > .listing-card__body > .entry-badge { background: transparent; padding: 0; border-radius: 0; font-size: 14px; }
+.listing-card .entry-badge.offer { color: #365f32; }
+.listing-card .entry-badge.request { color: #8a4a0e; }
+.listing-card .entry-badge.demolition { color: #2f6575; }
+.listing-card__area { font-weight: 400; font-size: 14px; color: #646b65; }
+.listing-card__specs dt { color: #646b65; }
+.listing-card .listing-card__more { background: transparent; border: 0; border-radius: 0; text-align: left; padding-inline: 0; color: #304b2c; text-decoration: underline; text-underline-offset: 4px; }
+.listing-card .listing-card__more:hover { background: #f2f5f0; }
+.optional-fields, .usage-guide { background: #fafbf9; border-color: #e3e6e2; border-radius: 4px; }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid #304b2c; outline-offset: 3px; }
+@media (min-width: 760px) {
+  .listing-page .listing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 20px; }
+}

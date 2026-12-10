@@ -12,7 +12,7 @@
   <meta property="og:description" content="沖永良部島の余った材と、必要な人をつなぐ掲示板。できることや使い方をご紹介します。">
   <meta name="twitter:card" content="summary">
   <link rel="icon" href="{{ url_for('static', filename='images/home/brand.png') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css', v='20260915') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css', v='20261210-quiet') }}">
 </head>
 <body>
   <a class="skip-link" href="#main">本文へ移動</a>
@@ -29,12 +29,11 @@
   <main id="main">
     <section class="hero wrap" aria-labelledby="hero-title">
       <div class="hero-copy">
-        <p class="eyebrow"><span class="dot"></span> 沖永良部島で、材をつなぐ。</p>
-        <h1 id="hero-title">島の「もったいない」を、<br><em>次の暮らしへ。</em></h1>
-        <p class="hero-lead">使わなくなった木材。倉庫に眠る家具。<br>あなたには不要でも、誰かが探しているかもしれません。</p>
-        <p>えらぶ材すぽっとは、島の中の「譲りたい」と<br class="desktop-break">「ほしい」をつなぐ、LINE連携型の掲示板です。</p>
-        <a class="button primary" href="#about">えらぶ材すぽっとを知る <span aria-hidden="true">↓</span></a>
-        <p class="hero-note">まずは、どんなことができるか見てみませんか。</p>
+        <p class="eyebrow">沖永良部島の材の掲示板</p>
+        <h1 id="hero-title">木材や家具を、<br><em>島の中で譲る・探す。</em></h1>
+        <p class="hero-lead">余った板材、使わなくなった建具や家具。<br>写真と場所を見て、投稿した人に相談できます。</p>
+        <a class="button primary" href="{{ url_for('materials.list_materials') }}">掲載中の材を見る <span aria-hidden="true">→</span></a>
+        <p class="hero-note">投稿・問い合わせにはLINE登録が必要です。</p>
       </div>
       <figure class="hero-art">
         <img src="{{ url_for('static', filename='images/home/brand.png') }}" alt="木材や窓、ドアを、島の中で次の暮らしへつなぐ、えらぶ材すぽっとのイラスト" width="1254" height="1254" fetchpriority="high">
@@ -44,7 +43,7 @@
     <div class="intro-strip"><span>沖永良部島内でつながる</span><span>登録無料</span><span>いつものLINEから使える</span></div>
 
     <section id="about" class="section wrap">
-      <p class="eyebrow">ABOUT</p>
+      <p class="eyebrow">できること</p>
       <div class="section-heading"><h2>その材に、<br>もう一度、出番を。</h2><p>片づけや改修で出てきた、まだ使えるもの。<br>家づくりやDIYのために、探しているもの。<br>情報を共有することで、島の中に新しい使い道が生まれます。</p></div>
       <div class="feature-grid">
         <article class="feature"><span class="number">01 / 譲りたい</span><h3>「材わたし」を投稿</h3><p>写真やサイズ、状態を載せて、使ってくれる人を探せます。余った材を、必要な人のもとへ。</p><div class="example">たとえば<span>「DIYで余った板材、使いませんか？」</span></div></article>
@@ -55,7 +54,7 @@
 
     <section class="materials-section">
       <div class="wrap section">
-        <p class="eyebrow">MATERIALS</p><h2>こんなもの、眠っていませんか？</h2>
+        <p class="eyebrow">扱える材</p><h2>木材から家具、農業資材まで</h2>
         <p class="section-lead">家や倉庫、作業場を、少し見まわしてみてください。</p>
         <div class="material-grid">
           <div><span>01</span><h3>木材・建築資材</h3><p>板材、角材、合板など</p></div>
