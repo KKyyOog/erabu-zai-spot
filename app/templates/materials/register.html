@@ -2,12 +2,12 @@
 
 {% block content %}
 <section class="card post-form-card offer-form-card">
-  <p class="entry-badge offer">材わたし</p>
-  <h2>材わたし</h2>
-  <p class="page-intro">余っている材を投稿して、使ってくれる人を探します。</p>
-  <p class="hint">タイトル・写真・材種・量・受け渡し場所を入力して投稿できます。</p>
-
-  {% include "materials/_post_steps.html" %}
+  <header class="post-form-heading">
+    <h2>材わたし</h2>
+    {% with compact_post_steps = true %}
+      {% include "materials/_post_steps.html" %}
+    {% endwith %}
+  </header>
 
   <div id="user-registration-check-status" class="registration-skeleton skeleton-screen" role="status">
     <p class="loading-message">登録情報を確認しています。少しお待ちください。</p>
@@ -31,22 +31,22 @@
 
     <label for="post-title">タイトル（品名・特徴） <span class="required-label">必須</span></label>
     <input id="post-title" type="text" name="title" required maxlength="200" placeholder="例：杉の角材 10本、取り外した木製ドア" aria-describedby="post-title-hint">
-    <p id="post-title-hint" class="hint">何の材か分かる名前を入力してください。すぽっとにこのタイトルが表示されます。</p>
+    <p id="post-title-hint" class="hint">すぽっとの一覧に表示されます。</p>
 
-    <label>写真を撮る・保存した写真を選ぶ <span class="required-label">必須</span></label>
-    <input type="file" name="image_files" accept="image/*" multiple required data-max-files="6">
+    <label for="offer-photos">写真 <span class="required-label">必須</span></label>
+    <input id="offer-photos" type="file" name="image_files" accept="image/*" multiple required data-max-files="6">
     <p class="hint">現状が分かる写真を1〜6枚。</p>
 
-    <label>材の種類 <span class="required-label">必須</span></label>
-    <select name="material_type" required>
+    <label for="offer-material-type">材の種類 <span class="required-label">必須</span></label>
+    <select id="offer-material-type" name="material_type" required>
       <option value="">選択してください</option>
       {% for material_type in material_type_options %}
         <option value="{{ material_type }}">{{ material_type }}</option>
       {% endfor %}
     </select>
 
-    <label>量の目安 <span class="required-label">必須</span></label>
-    <select name="quantity_level" required>
+    <label for="offer-quantity-level">量の目安 <span class="required-label">必須</span></label>
+    <select id="offer-quantity-level" name="quantity_level" required>
       <option value="">選択してください</option>
       {% for quantity_level in quantity_level_options %}
         <option value="{{ quantity_level }}">{{ quantity_level }}</option>
@@ -70,7 +70,7 @@
         </label>
       </div>
       <div class="conditional-location" data-custom-location-panel hidden>
-        <label for="custom-location">受け渡し場所の住所</label>
+        <label for="custom-location">受け渡し場所の住所 <span class="required-label">必須</span></label>
         <input id="custom-location" type="text" name="custom_location" maxlength="300" data-custom-location placeholder="例：和泊町○○、現場名など">
       </div>
       <input type="hidden" name="location" id="location">
@@ -103,7 +103,7 @@
       </div>
     </details>
 
-    <button type="submit">この内容で投稿する</button>
+    <button type="submit">公開内容を確認する</button>
     <p class="hint">掲載期間は30日です。</p>
   </form>
 </section>

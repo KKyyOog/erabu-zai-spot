@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>えらぶ材すぽっと</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261209-support') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261210-board') }}">
   <script>
     window.LIFF_DEBUG_LOGGING = {{ LIFF_DEBUG_LOGGING|tojson }};
     window.LIFF_DIAGNOSTIC_SCHEMA = {{ LIFF_DIAGNOSTIC_SCHEMA|tojson }};
@@ -275,6 +275,7 @@
 
     {% if completed_draft %}
     <aside class="next-step-card" role="status">
+      {% if completed_draft.kind in ('offer', 'request') %}<p class="post-stage">3 / 3　完了</p>{% endif %}
       <h2>投稿が完了しました</h2>
       <p>内容の変更や受付終了は、「自分の投稿」からできます。</p>
       <a class="button-link" href="{{ url_for('users.me', tab='materials', refresh='1') }}">自分の投稿を確認する</a>
@@ -296,6 +297,6 @@
   <script src="{{ url_for('static', filename='js/photo_controls.js', v='20260913') }}" defer></script>
   <script src="{{ url_for('static', filename='js/image_upload.js', v='20260911') }}" defer></script>
   <script src="{{ url_for('static', filename='js/public_location.js', v='20260915-settlement') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/post_preview.js', v='20260915-settlement') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/post_preview.js', v='20261210-board') }}" defer></script>
 </body>
 </html>

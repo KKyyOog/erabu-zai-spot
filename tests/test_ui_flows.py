@@ -157,7 +157,11 @@ class UiFlowTestCase(unittest.TestCase):
             self.assertEqual(db.get_public_listing_page("all", "all", 1, query="%")[2], [])
         response = self.client.get("/materials/list", query_string={"q": "ドア", "area": "和泊町"})
         text = response.get_data(as_text=True)
-        self.assertEqual(text.count('aria-label="すぽっとのページ切り替え"'), 2)
+        pagination = 'aria-label="すぽっとのページ切り替え"'
+        self.assertEqual(text.count(pagination), 1)
+        self.assertGreater(text.index(pagination), text.rindex('class="listing-card '))
+        single_page = self.client.get("/materials/list", query_string={"area": "知名町"}).get_data(as_text=True)
+        self.assertNotIn(pagination, single_page)
         self.assertIn('name="return_q" value="ドア"', text)
         self.assertIn('name="return_area" value="和泊町"', text)
 
@@ -187,6 +191,7 @@ class UiFlowTestCase(unittest.TestCase):
             self.assertEqual(session["completed_draft"], {"kind": "request", "owner": "owner"})
         page = self.client.get("/materials/list").get_data(as_text=True)
         self.assertIn("投稿が完了しました", page)
+        self.assertIn("3 / 3　完了", page)
         self.assertIn("自分の投稿を確認する", page)
         with self.client.session_transaction() as session:
             self.assertNotIn("completed_draft", session)

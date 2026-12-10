@@ -839,8 +839,8 @@ class WorkflowTestCase(unittest.TestCase):
         material_page = self.client.get("/materials/register/material").get_data(
             as_text=True
         )
-        self.assertIn("写真を撮る・保存した写真を選ぶ", material_page)
-        self.assertIn('name="image_files"', material_page)
+        self.assertIn('<label for="offer-photos">写真 <span class="required-label">必須</span>', material_page)
+        self.assertIn('id="offer-photos" type="file" name="image_files" accept="image/*" multiple required', material_page)
         self.assertNotIn('name="image_urls_text"', material_page)
         self.assertIn('class="registration-skeleton skeleton-screen"', material_page)
 
