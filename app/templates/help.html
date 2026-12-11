@@ -13,6 +13,7 @@
     {% if support_url %}<a href="{{ support_url }}" class="button-link">公式LINEを開く</a>{% endif %}
   </div>
   <p id="support-status" role="status" aria-live="polite">内容をコピーして、公式LINEのトークに貼り付けて送ってください。</p>
+  {% if not support_url %}<p class="hint">公式LINEへのリンクを取得できませんでした。公式LINEのトークをお持ちの場合は、そちらから送ってください。</p>{% endif %}
 </section>
 <script src="{{ url_for('static', filename='js/support_contact.js', v='20261211') }}" defer></script>
 {% endblock %}

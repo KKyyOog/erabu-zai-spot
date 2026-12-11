@@ -227,7 +227,7 @@ python scripts/migrate_posts_v2.py
 
 ## ヘルプからのLINEお問い合わせ
 
-`/help` と `/guide` では、利用者が本文をコピーし、`LINE_OFFICIAL_ACCOUNT_ID` で指定した公式LINEのトークを開いて送信します。本文はアプリのDBや診断ログに保存しません。公開前に、公式LINEへのリンクが想定するアカウントを開くことを確認してください。
+`/help` と `/guide` では、利用者が本文をコピーし、公式LINEのトークを開いて送信します。宛先は `LINE_OFFICIAL_ACCOUNT_ID`、未設定時はMessaging APIチャンネルの公式アカウントです。本文はアプリのDBや診断ログに保存しません。公開前に、公式LINEへのリンクが想定するアカウントを開くことを確認してください。
 
 ## 連絡先の保護
 

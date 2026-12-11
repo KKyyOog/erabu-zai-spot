@@ -1,5 +1,6 @@
 import re
 import unittest
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
@@ -60,6 +61,22 @@ class UiFlowTestCase(unittest.TestCase):
                 self.assertIn("和泊町 国頭", html)
                 for private in ("891-9101", "98765", "非公開アパート", "101号"):
                     self.assertNotIn(private, html)
+
+    def test_help_uses_the_linked_official_account_when_no_id_is_configured(self):
+        self.app.config['LINE_OFFICIAL_ACCOUNT_ID'] = ''
+        with patch('app.services.line_service.MessagingApi') as api:
+            api.return_value.get_bot_info.return_value = SimpleNamespace(basic_id='@fixture-account')
+            self.assertIn('https://line.me/R/oaMessage/%40fixture-account/', self.client.get('/help').get_data(as_text=True))
+            self.assertIn('https://line.me/R/oaMessage/%40fixture-account/', self.client.get('/guide').get_data(as_text=True))
+            api.return_value.get_bot_info.assert_called_once_with(_request_timeout=(2, 3))
+
+    def test_help_retries_later_when_the_official_account_api_is_unavailable(self):
+        self.app.config['LINE_OFFICIAL_ACCOUNT_ID'] = ''
+        with patch('app.services.line_service.MessagingApi') as api:
+            api.return_value.get_bot_info.side_effect = RuntimeError('synthetic LINE error')
+            self.assertIn('公式LINEへのリンクを取得できませんでした', self.client.get('/help').get_data(as_text=True))
+            self.assertEqual(self.client.get('/guide').status_code, 200)
+            api.return_value.get_bot_info.assert_called_once()
 
     def prepare_match(self):
         self.add_user("owner", "投稿者")

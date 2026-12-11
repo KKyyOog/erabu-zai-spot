@@ -51,7 +51,7 @@ def create_app():
             or os.getenv("FLASK_DEBUG", "").lower() in ("1", "true", "yes", "on")
         ):
             raise RuntimeError("Development and guest settings must be disabled in production")
-        required = ("LIFF_ID", "LINE_CHANNEL_ID", "LINE_CHANNEL_SECRET", "LINE_CHANNEL_ACCESS_TOKEN", "LINE_OFFICIAL_ACCOUNT_ID")
+        required = ("LIFF_ID", "LINE_CHANNEL_ID", "LINE_CHANNEL_SECRET", "LINE_CHANNEL_ACCESS_TOKEN")
         if any(not str(app.config.get(key, "")).strip() for key in required):
             raise RuntimeError("Production LINE settings are incomplete")
         with app.app_context():
@@ -330,8 +330,7 @@ def create_app():
 
     @app.route("/help")
     def help_page():
-        return render_template("help.html", support_url=build_line_official_account_message_url(
-            "", official_account_id=app.config["LINE_OFFICIAL_ACCOUNT_ID"]))
+        return render_template("help.html", support_url=build_line_official_account_message_url(""))
 
     @app.route("/about")
     def homepage():

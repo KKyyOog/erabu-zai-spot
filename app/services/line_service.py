@@ -114,28 +114,25 @@ def get_line_official_account_id():
         return cached_id
 
     token = current_app.config.get("LINE_CHANNEL_ACCESS_TOKEN", "")
-    if not token:
+    if not token or time.monotonic() < current_app.extensions.get("line_official_account_retry_at", 0):
         return ""
 
+    current_app.extensions["line_official_account_retry_at"] = time.monotonic() + 60
     try:
         configuration = Configuration(access_token=token)
         with ApiClient(configuration) as api_client:
-            bot_info = MessagingApi(api_client).get_bot_info()
+            bot_info = MessagingApi(api_client).get_bot_info(_request_timeout=(2, 3))
         basic_id = (getattr(bot_info, "basic_id", "") or "").strip()
         if basic_id:
             current_app.extensions["line_official_account_id"] = basic_id
         return basic_id
     except Exception:
-        current_app.logger.exception(
-            "[LINE] failed to load official account basic ID"
-        )
+        current_app.logger.warning("[LINE] failed to load official account basic ID")
         return ""
 
 
-def build_line_official_account_message_url(text, official_account_id=None):
-    if official_account_id is None:
-        official_account_id = get_line_official_account_id()
-    official_account_id = official_account_id.strip()
+def build_line_official_account_message_url(text):
+    official_account_id = get_line_official_account_id()
     if not official_account_id:
         return ""
     return (
