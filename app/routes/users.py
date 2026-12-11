@@ -21,6 +21,8 @@ from app.services.notification_service import deliver_notification
 from app.services.onboarding_service import send_welcome_once
 from app.services.line_auth_service import LineAuthError, require_verified_line_user_id, session_identity_is_fresh
 from app.services.user_cache_service import (
+    get_activity_preview,
+    store_activity_preview,
     get_user_profile_snapshot,
     refresh_user_profile_cache,
 )
@@ -205,7 +207,10 @@ def me():
     user_id = session.get("line_user_id") or ""
     if not current_app.config["LINE_LOGIN_ENABLED"] or user_id.startswith("anon_") or not session_identity_is_fresh():
         user_id = ""
-    return render_template("users/me.html", verified_user_id=user_id), {"Cache-Control": "no-store"}
+    preview = None
+    if user_id and not session.get("_flashes") and not request.args.get("refresh") and not request.args.get("match"):
+        preview = get_activity_preview(user_id)
+    return render_template("users/me.html", verified_user_id=user_id, activity_preview=preview), {"Cache-Control": "no-store"}
 
 
 @users_bp.route("/me/data", methods=["POST"])
@@ -260,6 +265,7 @@ def me_data():
             "demolition_properties": get_demolition_properties_by_line_user_id(user_id),
             "matching_history": get_matching_history_by_user(user_id),
         }
+        store_activity_preview(user_id, payload)
     else:
         user, contact_card = get_me_profile_by_line_user_id(user_id)
         payload = {

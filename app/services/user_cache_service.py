@@ -8,6 +8,7 @@ from app.services.db_service import get_contact_card_by_user, get_me_profile_by_
 
 
 _profile_cache = OrderedDict()
+_activity_previews = OrderedDict()
 _profile_cache_lock = RLock()
 
 
@@ -80,3 +81,31 @@ def clear_user_profile_cache():
     """Clear process-local cache. Primarily used during tests and maintenance."""
     with _profile_cache_lock:
         _profile_cache.clear()
+        _activity_previews.clear()
+
+
+def store_activity_preview(user_id, activity):
+    # Keep only the labels needed while the independently authorized data loads.
+    preview = {
+        "materials": [item.get("title") or "材の投稿" for item in activity["materials"]],
+        "demolitions": [item.get("property_name") or "解体物件" for item in activity["demolition_properties"]],
+        "matches": [
+            (item.get("entry_title") or "投稿への問い合わせ", item.get("status") or "未対応")
+            for item in activity["matching_history"]
+        ],
+    }
+    with _profile_cache_lock:
+        _activity_previews[user_id] = (time.monotonic() + 600, preview)
+        _activity_previews.move_to_end(user_id)
+        while len(_activity_previews) > _cache_max_entries():
+            _activity_previews.popitem(last=False)
+
+
+def get_activity_preview(user_id):
+    with _profile_cache_lock:
+        cached = _activity_previews.get(user_id)
+        if cached and cached[0] > time.monotonic():
+            _activity_previews.move_to_end(user_id)
+            return cached[1]
+        _activity_previews.pop(user_id, None)
+    return None

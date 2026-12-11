@@ -1,0 +1,199 @@
+{% macro card_photo(item) %}
+  <div class="listing-card__image">
+    {% if item.image_urls %}
+      <img src="{{ item.image_urls[0]|image_delivery(640) }}" alt="{{ item.title or '投稿写真' }}" loading="lazy" decoding="async">
+    {% else %}
+      <span>写真なし</span>
+    {% endif %}
+  </div>
+{% endmacro %}
+
+{% macro detail_button(dialog_id, title) %}
+  <button class="listing-card__more" type="button" data-open-dialog="{{ dialog_id }}"
+          aria-haspopup="dialog" aria-controls="{{ dialog_id }}" aria-label="{{ title }}の詳細を見る">
+    詳細を見る <span aria-hidden="true">›</span>
+  </button>
+{% endmacro %}
+
+  {% if load_error %}
+    <div class="empty-state" role="alert">
+      <h3>投稿を読み込めませんでした</h3>
+      <p>時間をおいて、もう一度お試しください。検索条件はそのまま保持されます。</p>
+      <a class="button-link" href="{{ listing_url(page=page) }}">再読み込みする</a>
+    </div>
+  {% elif items %}
+    <div class="listing-grid">
+      {% for item in items %}
+        {% set dialog_id = 'listing-detail-' ~ loop.index %}
+        {% if item.entry_type == 'material' %}
+          <article class="listing-card {{ 'request-card' if item.post_type == 'request' else 'offer-card' }}">
+            {{ card_photo(item) }}
+
+            <div class="listing-card__body">
+              <p class="entry-badge {{ 'request' if item.post_type == 'request' else 'offer' }}">
+                {{ '材さがし' if item.post_type == 'request' else '材わたし' }}
+              </p>
+              <h3>{{ item.title }}</h3>
+              <p class="listing-card__area">{{ item.location or 'エリア指定なし' }}</p>
+              <dl class="listing-card__specs">
+                {% if item.size %}<div><dt>寸法</dt><dd>{{ item.size|size_display }}</dd></div>{% endif %}
+                {% if item.quantity %}<div><dt>数量</dt><dd>{{ item.quantity }}</dd></div>
+                {% elif item.quantity_level %}<div><dt>目安</dt><dd>{{ item.quantity_level }}</dd></div>{% endif %}
+              </dl>
+              {{ detail_button(dialog_id, item.title) }}
+            </div>
+          </article>
+
+          <dialog class="listing-detail-modal" id="{{ dialog_id }}" aria-labelledby="{{ dialog_id }}-title">
+            <div class="listing-detail-modal__shell">
+              <button class="listing-detail-modal__close" type="button" data-close-dialog aria-label="詳細を閉じる">閉じる</button>
+              <div class="listing-detail-modal__media">
+                <div class="listing-card__image">
+                  {% if item.image_urls %}
+                    <div class="image-carousel" aria-label="{{ item.title or '投稿写真' }}">
+                      {% for image_url in item.image_urls %}
+                        <img src="{{ image_url|image_delivery(1280) }}" alt="{{ item.title or '投稿写真' }}" loading="lazy" decoding="async">
+                      {% endfor %}
+                    </div>
+                  {% else %}
+                    <span>{{ '参考写真なし' if item.post_type == 'request' else '写真なし' }}</span>
+                  {% endif %}
+                </div>
+              </div>
+              <div class="listing-detail-modal__content">
+                <header class="listing-detail__header">
+                  <div class="badge-row">
+                    <p class="entry-badge {{ 'request' if item.post_type == 'request' else 'offer' }}">
+                      {{ '材さがし' if item.post_type == 'request' else '材わたし' }}
+                    </p>
+                    <span class="status-badge">{{ item.status }}</span>
+                  </div>
+                  <h3 id="{{ dialog_id }}-title">{{ item.title }}</h3>
+                  <a href="{{ url_for('materials.detail', material_id=item.id) }}">個別ページを開く・共有する</a>
+                  <p class="listing-detail__meta">
+                    {{ item.display_name or '登録ユーザー' }}{% if item.created_at %} ・ {{ item.created_at|date_jp }}{% endif %}
+                  </p>
+                </header>
+
+                <dl class="detail-list listing-detail__list">
+                  <div><dt>材の種類</dt><dd>{{ item.material_type or '未設定' }}</dd></div>
+                  {% if item.post_type == 'request' %}
+                    <div><dt>欲しい内容</dt><dd>{{ item.description or '未設定' }}</dd></div>
+                    {% if item.quantity %}<div><dt>希望数量</dt><dd>{{ item.quantity }}</dd></div>{% endif %}
+                    {% if item.size %}<div><dt>希望寸法</dt><dd>{{ item.size|size_display }}</dd></div>{% endif %}
+                    {% if item.usage_purpose %}<div><dt>使用目的</dt><dd>{{ item.usage_purpose }}</dd></div>{% endif %}
+                    <div><dt>希望エリア</dt><dd>{{ item.location or '指定なし' }}</dd></div>
+                  {% else %}
+                    <div><dt>量の目安</dt><dd>{{ item.quantity_level or item.quantity or '不明' }}</dd></div>
+                    {% if item.size %}<div><dt>寸法</dt><dd>{{ item.size|size_display }}</dd></div>{% endif %}
+                    {% if item.quantity %}<div><dt>数量</dt><dd>{{ item.quantity }}</dd></div>{% endif %}
+                    {% if item.condition %}<div><dt>状態</dt><dd>{{ item.condition }}</dd></div>{% endif %}
+                    <div><dt>受け渡し場所</dt><dd>{{ item.location or '未設定' }}</dd></div>
+                    {% if item.description %}<div><dt>コメント</dt><dd>{{ item.description }}</dd></div>{% endif %}
+                    {% if item.pickup_deadline %}<div><dt>希望期限</dt><dd>{{ item.pickup_deadline|date_jp }}</dd></div>{% endif %}
+                  {% endif %}
+                </dl>
+
+                {% if item.effective_status == 'active' %}
+                  <form class="listing-detail__actions" method="post" action="{{ url_for('materials.interest') }}">
+                    <input type="hidden" name="material_id" value="{{ item.id }}">
+                    <input type="hidden" name="line_user_id">
+                    <input type="hidden" name="return_page" value="{{ page }}">
+                  <input type="hidden" name="return_area" value="{{ area }}">
+                  <input type="hidden" name="return_q" value="{{ query }}">
+                  <input type="hidden" name="return_type" value="{{ display_filter }}">
+                    <input type="hidden" name="return_material_type" value="{{ material_type_filter }}">
+                    <label for="message-{{ loop.index }}">問い合わせメッセージ（任意）</label>
+                    <textarea id="message-{{ loop.index }}" name="message" maxlength="1000" rows="3" placeholder="{{ '提供できそうな材があります。' if item.post_type == 'request' else '受け渡し方法について相談したいです。' }}"></textarea>
+                    <p class="hint">送信後は、マイページの「問い合わせ」で確認できます。</p>
+                    <button type="submit">{{ '提供できます・問い合わせる' if item.post_type == 'request' else 'この材について問い合わせる' }}</button>
+                  </form>
+                {% endif %}
+              </div>
+            </div>
+          </dialog>
+        {% else %}
+          <article class="listing-card demolition-card">
+            {{ card_photo(item) }}
+            <div class="listing-card__body">
+              <p class="entry-badge demolition">解体物件</p>
+              <h3>{{ item.title or item.location or '物件名未設定' }}</h3>
+              <p class="listing-card__area">{{ item.location or 'エリア未設定' }}</p>
+              {{ detail_button(dialog_id, item.title or item.location or '解体物件') }}
+            </div>
+          </article>
+
+          <dialog class="listing-detail-modal" id="{{ dialog_id }}" aria-labelledby="{{ dialog_id }}-title">
+            <div class="listing-detail-modal__shell">
+              <button class="listing-detail-modal__close" type="button" data-close-dialog aria-label="詳細を閉じる">閉じる</button>
+              <div class="listing-detail-modal__media">
+                <div class="listing-card__image">
+                  {% if item.image_urls %}
+                    <div class="image-carousel" aria-label="{{ item.title or item.location or '解体物件写真' }}">
+                      {% for image_url in item.image_urls %}
+                        <img src="{{ image_url|image_delivery(1280) }}" alt="{{ item.title or item.location or '解体物件写真' }}" loading="lazy" decoding="async">
+                      {% endfor %}
+                    </div>
+                  {% else %}
+                    <span>写真なし</span>
+                  {% endif %}
+                </div>
+              </div>
+              <div class="listing-detail-modal__content">
+                <header class="listing-detail__header">
+                  <div class="badge-row">
+                    <p class="entry-badge demolition">解体物件</p>
+                    <span class="status-badge demolition">{{ item.status }}</span>
+                  </div>
+                  <h3 id="{{ dialog_id }}-title">{{ item.title or item.location or '物件名未設定' }}</h3>
+                  <a href="{{ url_for('materials.demolition_detail', property_id=item.id) }}">個別ページを開く・共有する</a>
+                  {% if item.created_at %}<p class="listing-detail__meta">登録日 {{ item.created_at|date_jp }}</p>{% endif %}
+                </header>
+                <dl class="detail-list listing-detail__list">
+                  <div><dt>所在地</dt><dd>{{ item.location or '未設定' }}</dd></div>
+                  {% if item.registrant_name or item.registrant_type %}<div><dt>登録者</dt><dd>{{ item.registrant_name or item.registrant_type }}</dd></div>{% endif %}
+                  <div><dt>解体予定日</dt><dd>{{ item.demolition_date|date_jp if item.demolition_date else '未定' }}</dd></div>
+                  {% if item.demolition_contractor %}<div><dt>解体業者</dt><dd>{{ item.demolition_contractor }}</dd></div>{% endif %}
+                  {% if item.viewing_period %}<div><dt>見学期間</dt><dd>{{ item.viewing_period }}</dd></div>{% endif %}
+                  {% if item.building_use %}<div><dt>建物用途</dt><dd>{{ item.building_use }}</dd></div>{% endif %}
+                  {% if item.structure %}<div><dt>構造</dt><dd>{{ item.structure }}</dd></div>{% endif %}
+                  {% if item.floors %}<div><dt>階数</dt><dd>{{ item.floors }}</dd></div>{% endif %}
+                  {% if item.building_age %}<div><dt>築年数</dt><dd>{{ item.building_age }}</dd></div>{% endif %}
+                  {% if item.condition_evaluation %}<div><dt>状態評価</dt><dd>{{ item.condition_evaluation }}</dd></div>{% endif %}
+                  {% if item.notes %}<div><dt>備考</dt><dd>{{ item.notes }}</dd></div>{% endif %}
+                </dl>
+                <form class="listing-detail__actions" method="post" action="{{ url_for('materials.visit_interest') }}">
+                  <input type="hidden" name="property_id" value="{{ item.id }}">
+                  <input type="hidden" name="line_user_id">
+                  <input type="hidden" name="return_page" value="{{ page }}">
+                  <input type="hidden" name="return_area" value="{{ area }}">
+                  <input type="hidden" name="return_q" value="{{ query }}">
+                  <input type="hidden" name="return_type" value="{{ display_filter }}">
+                  <input type="hidden" name="return_material_type" value="{{ material_type_filter }}">
+                  <p class="hint">見学日時は、申し込み後に相手と相談して決めます。</p>
+                  <button type="submit">見学を申し込む</button>
+                </form>
+              </div>
+            </div>
+          </dialog>
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty-state listing-empty">
+      {% if filtered %}
+        <h3>条件に合う投稿がありません</h3>
+        <a class="button-link" href="{{ url_for('materials.list_materials') }}">条件を解除する</a>
+      {% elif page > 1 %}
+        <h3>このページに投稿がありません</h3>
+        <a class="button-link" href="{{ url_for('materials.list_materials') }}">最初のページに戻る</a>
+      {% else %}
+        <h3>まだ投稿がありません</h3>
+        <p>探している材を投稿して、地域の人に知らせましょう。</p>
+        <a class="button-link" href="{{ url_for('materials.register_request') }}">材さがしを投稿する</a>
+      {% endif %}
+    </div>
+  {% endif %}
+  {% if not load_error and (has_next or page > 1) %}
+    {% include "materials/_pagination.html" %}
+  {% endif %}

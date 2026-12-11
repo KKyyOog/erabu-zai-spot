@@ -142,9 +142,13 @@
   </div>
   <div class="hint" data-activity-status role="status"></div>
   <h4>材</h4>
-  <div id="materials-container"></div>
+  <div id="materials-container">
+    {% if activity_preview %}{% for title in activity_preview.materials %}<p class="history-card">{{ title }}</p>{% else %}<p class="hint">材の投稿はありません。</p>{% endfor %}{% endif %}
+  </div>
   <h4>解体物件</h4>
-  <div id="demolitions-container"></div>
+  <div id="demolitions-container">
+    {% if activity_preview %}{% for title in activity_preview.demolitions %}<p class="history-card">{{ title }}</p>{% else %}<p class="hint">解体物件の投稿はありません。</p>{% endfor %}{% endif %}
+  </div>
 </section>
 
 <section class="card tab-panel" id="matches-panel" hidden>
@@ -156,7 +160,9 @@
     <p class="hint">公式アカウントのLINEはお知らせ用です。連絡先の送受信状況は自動で反映されます。</p>
   </details>
   <div class="hint" data-activity-status role="status"></div>
-  <div id="matching-history-container"></div>
+  <div id="matching-history-container">
+    {% if activity_preview %}{% for title, status in activity_preview.matches %}<article class="history-card"><h4>{{ title }}</h4><p>{{ status }}</p></article>{% else %}<p class="hint">問い合わせ履歴はありません。</p>{% endfor %}{% endif %}
+  </div>
 </section>
 
 <script>
@@ -169,6 +175,11 @@
   let currentAuthMode = '';
   let liffInitialized = false;
   let pageStatusTimer;
+  const hasActivityPreview = {{ (activity_preview is defined and activity_preview is not none)|tojson }};
+  let lastActivity;
+  let activityCheckedAt = 0;
+  let checkingActivity = false;
+  let activityRevision = 0;
   const verifiedUserId = {{ verified_user_id|tojson }};
   const LIFF_TRACE_ID = window.LIFF_TRACE_ID || (
     window.crypto?.randomUUID?.() || `liff-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
@@ -662,7 +673,9 @@
       }
 
       form.dispatchEvent(new Event('form-saved', {bubbles: true}));
+      activityRevision += 1;
       currentMaterials = currentMaterials.map((item) => item.material_id === materialId ? body.material : item);
+      window.PageCache?.clearVisits();
       renderMaterials(currentMaterials, document.getElementById('line_user_id').value);
     } catch (errorObj) {
       console.error(errorObj);
@@ -927,6 +940,10 @@
   }
 
   function handleIdentityRejection(reason) {
+    window.PageCache?.clearVisits();
+    lastActivity = undefined;
+    activityCheckedAt = 0;
+    showUnavailableState('LINEで再ログインしてください。');
     restartLineAuthentication(reason);
   }
 
@@ -948,11 +965,14 @@
     document.getElementById('profile-note').textContent = 'まずは名前・活動場所・材を運ぶ方法を入力し、「登録する」を押してください。';
   }
 
-  async function loadMeActivity(userId, forceRefresh) {
+  async function loadMeActivity(userId, forceRefresh, background = false) {
+    if (checkingActivity) return;
+    checkingActivity = true;
+    const revision = activityRevision;
     const statusElements = document.querySelectorAll('[data-activity-status]');
     const statusTimer = window.setTimeout(() => {
       statusElements.forEach(status => { status.textContent = '履歴を確認しています…'; });
-    }, 400);
+    }, background || hasActivityPreview ? 10000 : 400);
     try {
       const resp = await fetch('/users/me/data', {
         method: 'POST',
@@ -975,13 +995,29 @@
       if (!resp.ok || !body.ok) {
         throw new Error(body.message || 'activity request failed');
       }
-      renderMaterials(body.materials || [], userId);
-      renderDemolitionProperties(body.demolition_properties || [], userId);
-      renderMatchingHistory(body.matching_history || []);
+      if (revision !== activityRevision) return;
+      const nextActivity = {...lastActivity};
+      for (const [key, containerId, render] of [
+        ['materials', 'materials-container', renderMaterials],
+        ['demolition_properties', 'demolitions-container', renderDemolitionProperties],
+        ['matching_history', 'matching-history-container', renderMatchingHistory],
+      ]) {
+        const items = body[key] || [];
+        const serialized = JSON.stringify(items);
+        const container = document.getElementById(containerId);
+        const activeEdit = key === 'materials' && container.querySelector('.material-edit-form');
+        if (nextActivity[key] !== serialized && !activeEdit && !container.contains(document.activeElement)) {
+          render(items, userId);
+          nextActivity[key] = serialized;
+        }
+      }
+      lastActivity = nextActivity;
+      activityCheckedAt = Date.now();
+      window.PageCache?.write('me', {});
       const pending = (body.matching_history || []).filter(match => !['成立', '辞退'].includes(match.status) && !(match.provider_user_id === userId ? match.provider_contact_share_status === 'shared' : match.requester_contact_share_status === 'shared') && (match.match_type === 'request' ? match.requester_user_id === userId : match.provider_user_id === userId)).length;
       document.getElementById('pending-match-count').textContent = pending ? ` (${pending})` : '';
       const linkedMatch = new URLSearchParams(window.location.search).get('match');
-      if (linkedMatch && !userSelectedTab) {
+      if (linkedMatch && !userSelectedTab && !background) {
         const target = document.getElementById(`match-${linkedMatch}`);
         if (target) {
           target.classList.add('linked-match');
@@ -994,11 +1030,13 @@
       }
     } catch (error) {
       console.warn('Failed to load user activity:', error);
+      if (hasActivityPreview || lastActivity) return;
       const message = '<p class="hint">投稿の読み込みに失敗しました。画面を開き直してください。</p>';
       document.getElementById('materials-container').innerHTML = message;
       document.getElementById('demolitions-container').innerHTML = message;
       document.getElementById('matching-history-container').innerHTML = message;
     } finally {
+      checkingActivity = false;
       window.clearTimeout(statusTimer);
       statusElements.forEach(status => { status.textContent = ''; });
     }
@@ -1300,8 +1338,33 @@
       if (document.visibilityState === 'visible' && currentAuthMode === 'line' && liffInitialized) {
         syncFriendshipStatus();
       }
+      checkActivityInBackground();
     });
-    initMeFlow();
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) checkActivityInBackground();
+    });
+    window.setInterval(checkActivityInBackground, 10 * 60 * 1000);
+    if (!hasActivityPreview) {
+      window.keepPageTransitionSkeleton = true;
+      window.showPageTransitionSkeleton();
+    }
+    const finishLoading = () => {
+      if (!window.keepPageTransitionSkeleton) return;
+      window.keepPageTransitionSkeleton = false;
+      window.hidePageTransitionSkeleton();
+    };
+    const timeout = window.setTimeout(finishLoading, 12000);
+    initMeFlow().finally(() => {
+      window.clearTimeout(timeout);
+      finishLoading();
+    });
+  }
+
+  function checkActivityInBackground() {
+    const userId = document.getElementById('line_user_id').value;
+    if (userId && activityCheckedAt && document.visibilityState === 'visible' && Date.now() - activityCheckedAt >= 30000) {
+      loadMeActivity(userId, true, true);
+    }
   }
 
   if (document.readyState === 'loading') {

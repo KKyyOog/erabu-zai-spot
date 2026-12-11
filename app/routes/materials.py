@@ -8,7 +8,7 @@ from urllib.parse import unquote, urlparse
 
 import cloudinary
 import cloudinary.uploader
-from flask import Blueprint, current_app, flash, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, flash, g, jsonify, make_response, redirect, render_template, request, session, url_for
 from sqlalchemy import select, delete as sql_delete
 
 from app.services.db_service import (
@@ -885,6 +885,10 @@ def submit_demolition():
 
 @materials_bp.route("/list", methods=["GET"])
 def list_materials():
+    fragment = request.headers.get("X-Listing-Fragment") == "1"
+    cache_shell = not fragment and request.args.get("cached_board") == "1" and not (
+        session.get("_flashes") or session.get("inquiry_result") or session.get("completed_draft")
+    )
     load_error = False
     page = max(1, min(request.args.get("page", 1, type=int), 100000))
     has_next = False
@@ -901,23 +905,24 @@ def list_materials():
     if material_type_filter not in ("all", *ALL_MATERIAL_TYPE_OPTIONS):
         material_type_filter = "all"
 
-    try:
-        material_records, demolition_records, refs, has_next = get_public_listing_page(display_filter, material_type_filter, page, area=area, query=query)
-        items = _build_listing_items(display_filter, material_type_filter, material_records, demolition_records)
-        positions = {(r["kind"], r["id"]): i for i, r in enumerate(refs)}
-        items.sort(key=lambda item: positions[(item["entry_type"], item["id"])])
-    except Exception:
-        current_app.logger.exception("[materials.list] failed to load listing items")
-        load_error = True
-        items = []
+    items = []
+    if not cache_shell:
+        try:
+            material_records, demolition_records, refs, has_next = get_public_listing_page(display_filter, material_type_filter, page, area=area, query=query)
+            items = _build_listing_items(display_filter, material_type_filter, material_records, demolition_records)
+            positions = {(r["kind"], r["id"]): i for i, r in enumerate(refs)}
+            items.sort(key=lambda item: positions[(item["entry_type"], item["id"])])
+        except Exception:
+            current_app.logger.exception("[materials.list] failed to load listing items")
+            load_error = True
+            items = []
 
     def listing_url(**changes):
         args = {"type": display_filter, "material_type": material_type_filter, "area": area, "q": query, "page": 1}
         args.update(changes)
         return url_for("materials.list_materials", **args)
 
-    return render_template(
-        "materials/list.html",
+    context = dict(
         items=items,
         load_error=load_error,
         page=page,
@@ -925,11 +930,25 @@ def list_materials():
         area=area,
         query=query,
         listing_url=listing_url,
-        inquiry_result=session.pop("inquiry_result", None),
         display_filter=display_filter,
         material_type_filter=material_type_filter,
         material_type_options=ALL_MATERIAL_TYPE_OPTIONS,
-    ), (503 if load_error else 200)
+        filtered=query or area != "all" or material_type_filter != "all" or display_filter != "all",
+    )
+    status = 503 if load_error else 200
+    if fragment:
+        response = make_response(current_app.jinja_env.get_template("materials/_listing_results.html").render(**context), status)
+        response.headers["Cache-Control"] = "no-store"
+        if not load_error:
+            response.add_etag()
+            response.make_conditional(request)
+    else:
+        response = make_response(render_template(
+            "materials/list.html", cache_shell=cache_shell,
+            inquiry_result=session.pop("inquiry_result", None), **context,
+        ), status)
+    response.vary.add("X-Listing-Fragment")
+    return response
 
 
 @materials_bp.route("/<material_id>", methods=["GET"])

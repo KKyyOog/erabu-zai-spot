@@ -11,6 +11,7 @@
   </script>
   <script src="{{ url_for('static', filename='js/line-auth-common.js', v='20260914-callback') }}"></script>
   <script src="{{ url_for('static', filename='js/liff-diagnostics.js', v='20260910') }}"></script>
+  <script src="{{ url_for('static', filename='js/page-cache.js', v='20261211') }}"></script>
   <script>
     window.LIFF_TRACE_ID = window.LIFF_TRACE_ID || (
       window.crypto && typeof window.crypto.randomUUID === 'function'
@@ -188,8 +189,11 @@
       }
       document.body.removeAttribute('aria-busy');
     };
-    window.addEventListener('pageshow', window.hidePageTransitionSkeleton);
-    const unobstructedNavigationPaths = new Set({{ [url_for('materials.list_materials'), url_for('users.me'), url_for('index')]|tojson }});
+    window.addEventListener('pageshow', event => {
+      if (event.persisted || !window.keepPageTransitionSkeleton) window.hidePageTransitionSkeleton();
+    });
+    const boardPath = {{ url_for('materials.list_materials')|tojson }};
+    const myPagePaths = new Set({{ [url_for('users.me'), url_for('index')]|tojson }});
     document.addEventListener('click', function (event) {
       const link = event.target.closest('a[href]');
       if (
@@ -206,12 +210,22 @@
         return;
       }
       const target = new URL(link.href, window.location.href);
-      if (target.origin !== window.location.origin || unobstructedNavigationPaths.has(target.pathname)) {
+      if (target.origin !== window.location.origin) {
         return;
       }
       if (target.pathname === window.location.pathname && target.search === window.location.search && target.hash) {
         return;
       }
+      if (target.pathname === boardPath && window.PageCache?.read(window.PageCache.boardKey(target))) {
+        target.searchParams.set('cached_board', '1');
+        link.href = target.href;
+        return;
+      }
+      if (target.pathname === boardPath && target.searchParams.has('cached_board')) {
+        target.searchParams.delete('cached_board');
+        link.href = target.href;
+      }
+      if (myPagePaths.has(target.pathname) && !target.search && window.PageCache?.read('me')) return;
       window.queueMicrotask(function () {
         if (!event.defaultPrevented) {
           window.showPageTransitionSkeleton();
@@ -226,14 +240,24 @@
         }
       }
       const form = event.target;
-      if (form.method === 'get' && unobstructedNavigationPaths.has(new URL(form.action, window.location.href).pathname)) {
-        return;
+      if (form.method === 'get') {
+        const target = new URL(form.action, window.location.href);
+        const marker = form.querySelector('input[name="cached_board"]');
+        if (marker) marker.remove();
+        target.search = new URLSearchParams(new FormData(form));
+        if (target.pathname === boardPath && target.origin === window.location.origin && window.PageCache?.read(window.PageCache.boardKey(target))) {
+          const input = document.createElement('input');
+          input.type = 'hidden'; input.name = 'cached_board'; input.value = '1';
+          form.appendChild(input);
+          return;
+        }
       }
       window.queueMicrotask(function () {
         if (event.defaultPrevented) {
           window.hidePageTransitionSkeleton();
           return;
         }
+        if (form.method === 'post') window.PageCache?.clearVisits();
         window.showPageTransitionSkeleton();
       });
     }, true);
@@ -299,7 +323,7 @@
   </nav>
   <script>window.COMPLETED_DRAFT = {{ completed_draft|tojson }};</script>
   <script src="{{ url_for('static', filename='js/ui.js', v='20261209-submission') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/photo_controls.js', v='20260913') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/photo_controls.js', v='20261211-cache') }}" defer></script>
   <script src="{{ url_for('static', filename='js/image_upload.js', v='20260911') }}" defer></script>
   <script src="{{ url_for('static', filename='js/public_location.js', v='20260915-settlement') }}" defer></script>
   <script src="{{ url_for('static', filename='js/post_preview.js', v='20261210-board') }}" defer></script>
