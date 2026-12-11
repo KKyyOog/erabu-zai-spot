@@ -4,17 +4,15 @@
 <section class="card support-contact" aria-labelledby="support-title">
   <h2 id="support-title">お問い合わせ</h2>
   <p>使い方の質問や、困っていることを自由にお書きください。</p>
-  <p id="support-destination" class="hint">送信すると、このアプリを開いたLINEのトークに、あなたのメッセージとして届きます。運営へのお問い合わせは、えらぶ材すぽっと公式LINEのトークからアプリを開いてください。</p>
+  <p id="support-destination" class="hint">使い方や削除のご相談は、えらぶ材すぽっと公式LINEへ送ってください。ここには電話番号やメールアドレスを書かず、お困りの内容だけを入力してください。</p>
   <label for="support-message">お問い合わせ内容</label>
   <textarea id="support-message" rows="6" maxlength="2000" required aria-describedby="support-destination support-limit" placeholder="困っていることや、ご質問を入力してください"></textarea>
   <p id="support-limit" class="hint">2,000文字まで入力できます。</p>
   <div class="support-contact__actions">
-    <button id="support-send" type="button" disabled>送信する</button>
     <button id="support-copy" type="button" class="secondary-button">内容をコピーする</button>
+    {% if support_url %}<a href="{{ support_url }}" class="button-link">公式LINEを開く</a>{% endif %}
   </div>
-  <p id="support-status" role="status" aria-live="polite">LINEの送信機能を確認しています。</p>
-  <noscript><p>送信機能にはJavaScriptが必要です。お問い合わせ内容をコピーして、公式LINEのトークに貼り付けて送ってください。</p></noscript>
+  <p id="support-status" role="status" aria-live="polite">内容をコピーして、公式LINEのトークに貼り付けて送ってください。</p>
 </section>
-<script>window.LIFF_ID = {{ LIFF_ID|tojson }};</script>
-<script src="{{ url_for('static', filename='js/support_contact.js', v='20261209') }}" defer></script>
+<script src="{{ url_for('static', filename='js/support_contact.js', v='20261211') }}" defer></script>
 {% endblock %}

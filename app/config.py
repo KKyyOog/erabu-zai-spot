@@ -7,6 +7,7 @@ load_dotenv()
 
 
 class Config:
+    PRODUCTION = os.getenv("APP_ENV", "").lower() == "production" or os.getenv("RENDER", "").lower() == "true"
     # Render forwards requests through its managed proxy. Other deployments
     # must explicitly configure the number of trusted X-Forwarded-For hops.
     TRUSTED_PROXY_HOPS = int(os.getenv("TRUSTED_PROXY_HOPS", "1" if os.getenv("RENDER", "").lower() == "true" else "0"))
@@ -55,4 +56,6 @@ class Config:
     USER_INFO_CACHE_MAX_ENTRIES = int(os.getenv("USER_INFO_CACHE_MAX_ENTRIES", "1000"))
     NOTIFICATION_JOB_STALE_SECONDS = int(os.getenv("NOTIFICATION_JOB_STALE_SECONDS", "900"))
     SENT_NOTIFICATION_RETENTION_DAYS = int(os.getenv("SENT_NOTIFICATION_RETENTION_DAYS", "30"))
+    FAILED_NOTIFICATION_RETENTION_DAYS = int(os.getenv("FAILED_NOTIFICATION_RETENTION_DAYS", "30"))
+    CONTACT_SHARE_RETENTION_DAYS = int(os.getenv("CONTACT_SHARE_RETENTION_DAYS", "90"))
     OPERATION_LOG_RETENTION_DAYS = int(os.getenv("OPERATION_LOG_RETENTION_DAYS", "30"))

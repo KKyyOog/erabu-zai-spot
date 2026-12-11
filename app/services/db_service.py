@@ -27,6 +27,8 @@ from sqlalchemy import (
     true,
     update,
 )
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 
 MATERIAL_ACTIVE_STATUS = "募集中"
@@ -39,6 +41,8 @@ POST_STATUS_ACTIVE = "active"
 POST_STATUS_CLOSED = "closed"
 POST_STATUS_EXPIRED = "expired"
 POST_TTL_DAYS = 30
+MATCH_NOTIFICATION_HEADER = "【えらぶ材すぽっと】\n"
+MATCH_NOTIFICATION_PREFIX = MATCH_NOTIFICATION_HEADER + "問い合わせに更新があります。\n"
 
 metadata = MetaData()
 
@@ -297,7 +301,8 @@ def _normalize_database_url(url):
 def init_database(app):
     database_url = app.config["DATABASE_URL"]
     with app.app_context():
-        engine = create_engine(_normalize_database_url(database_url), pool_pre_ping=True, future=True)
+        engine = create_engine(_normalize_database_url(database_url), pool_pre_ping=True,
+                               hide_parameters=True, future=True)
     app.extensions["database_engine"] = engine
 
     if app.config.get("AUTO_CREATE_TABLES", True):
@@ -1063,34 +1068,31 @@ def append_matching_history(data, match_type="material", prevent_duplicate=False
                 return None
         conn.execute(matching_history.insert().values(**values))
         if prevent_duplicate:
-            actor_id = values["provider_user_id"] if match_type == "request" else values["requester_user_id"]
-            actor = _row_to_dict(conn.execute(select(users).where(users.c.line_user_id == actor_id)).first()) or {}
-            action_label = {"material": "欲しい通知", "request": "提供の申し出", "viewing": "見学希望"}[match_type]
-            enqueue_notification(conn, match_id, record["line_user_id"],
-                                 "\n".join([
-                                     f"「{record.get('title') or record.get('property_name') or parent_id}」に{action_label}が届きました。",
-                                     f"名前・事業者名: {actor.get('business_name') or actor.get('display_name') or '未登録'}",
-                                     f"エリア: {actor.get('area') or '未登録'}",
-                                     f"メッセージ: {values['message'] or 'なし'}",
-                                     "連絡先を共有する場合は、マイページのマッチング履歴から共有してください。",
-                                 ]), match_id=match_id)
+            enqueue_notification(conn, match_id, record["line_user_id"], match_id)
     return match_id
 
 
-def enqueue_notification(conn, notification_id, app_user_id, message, match_id=None):
+def enqueue_notification(conn, notification_id, app_user_id, match_id):
     import time
     from app.services.liff_service import build_liff_url
     now = int(time.time())
     target = app_user_id
     if app_user_id.startswith("anon_"):
         target = conn.execute(select(line_notification_links.c.line_user_id).where(line_notification_links.c.app_user_id == app_user_id)).scalar() or ""
-    path = '/users/me?' + urlencode({"tab": "matches", "refresh": "1", **({"match": match_id} if match_id else {})})
+    path = "/users/me?" + urlencode({"tab": "matches", "refresh": "1", "match": match_id})
     conn.execute(notification_outbox.insert().values(
         notification_id=notification_id, app_user_id=app_user_id, target_user_id=target,
-        message=f"【えらぶ材すぽっと】\n{message}\n問い合わせの履歴をご確認ください。\n{build_liff_url(path)}",
+        message=f"{MATCH_NOTIFICATION_PREFIX}マイページで内容をご確認ください。\n{build_liff_url(path)}",
         retry_key=str(uuid4()), status="pending", attempts=0,
         created_at=now, next_attempt_at=now,
     ))
+
+
+def legacy_match_notification():
+    return (
+        notification_outbox.c.message.startswith(MATCH_NOTIFICATION_HEADER)
+        & ~notification_outbox.c.message.startswith(MATCH_NOTIFICATION_PREFIX)
+    )
 
 
 def has_recent_matching_request(match_type, entry_id, requester_user_id, seconds=30):
@@ -1163,9 +1165,11 @@ def get_matching_history_by_user(line_user_id):
             if user.get(key):
                 other_users.setdefault(user[key], user)
     # Only expose the snapshot explicitly sent to this viewer, never a live profile card.
+    cutoff = contact_share_cutoff()
     received = _select_many(select(contact_share_logs).where(
         contact_share_logs.c.to_user_id == line_user_id,
         contact_share_logs.c.share_status == "shared",
+        contact_share_date() >= cutoff,
     ).order_by(contact_share_logs.c.shared_at.desc(), contact_share_logs.c.created_at.desc()))
     cards = {}
     for share in received:
@@ -1175,7 +1179,12 @@ def get_matching_history_by_user(line_user_id):
         })
     for record in history:
         _decorate_match_record(record, entries)
-        other_id = record["requester_user_id"] if record["provider_user_id"] == line_user_id else record["provider_user_id"]
+        is_provider = record["provider_user_id"] == line_user_id
+        other_id = record["requester_user_id"] if is_provider else record["provider_user_id"]
+        role = "provider" if is_provider else "requester"
+        sent_at = record.get(f"{role}_contact_shared_at")
+        if sent_at and sent_at < cutoff and record[f"{role}_contact_share_status"] == "shared":
+            record[f"{role}_contact_share_status"] = "not_requested"
         other = other_users.get(other_id, {})
         record["other_display_name"] = other.get("business_name") or other.get("display_name") or "相手"
         record["received_contact"] = cards.get((record["match_type"], record["match_id"], other_id))
@@ -1271,21 +1280,19 @@ def update_matching_status(match_id, match_type, user_id, status, expected_statu
         record = _row_to_dict(conn.execute(select(matching_history).where(matching_history.c.match_id == match_id)).first())
         target = record["requester_user_id"] if record["provider_user_id"] == user_id else record["provider_user_id"]
         notification_id = str(uuid4())
-        parent = demolition_properties if match_type == "viewing" else materials
-        key = "property_id" if match_type == "viewing" else "material_id"
-        title_column = parent.c.property_name if match_type == "viewing" else parent.c.title
-        title = conn.execute(select(title_column).where(parent.c[key] == record[key])).scalar() or record[key]
-        status_label = {"成立": "見学完了" if match_type == "viewing" else "受け渡し完了", "辞退": "今回は見送り", "連絡・調整中": "連絡先の共有・相談中", "未対応": "問い合わせ受付"}.get(status, status)
-        enqueue_notification(conn, notification_id, target, f"「{title}」について、相手から「{status_label}」の連絡がありました。", match_id=match_id)
+        enqueue_notification(conn, notification_id, target, match_id)
     record = _decorate_match_record(record)
     record["notification_id"] = notification_id
     return record
 
 
+def _contact_owner(line_user_id):
+    return or_(contact_cards.c.line_user_id == line_user_id,
+               (contact_cards.c.line_user_id == "") & (contact_cards.c.user_id == line_user_id))
+
+
 def get_contact_card_by_user(line_user_id):
-    stmt = select(contact_cards).where(
-        or_(contact_cards.c.line_user_id == line_user_id, contact_cards.c.user_id == line_user_id)
-    )
+    stmt = select(contact_cards).where(_contact_owner(line_user_id))
     records = _select_many(stmt)
     return records[0] if records else None
 
@@ -1307,10 +1314,7 @@ def get_me_profile_by_line_user_id(line_user_id):
     contact_record = (
         select(contact_cards)
         .where(
-            or_(
-                contact_cards.c.line_user_id == line_user_id,
-                contact_cards.c.user_id == line_user_id,
-            )
+            _contact_owner(line_user_id)
         )
         .limit(1)
         .cte("me_contact")
@@ -1362,7 +1366,7 @@ def upsert_contact_card(line_user_id, data):
         "user_id": line_user_id,
         "line_user_id": line_user_id,
         "display_name": data.get("contact_display_name") or data.get("display_name", ""),
-        "contact_method": data.get("contact_method", ""),
+        "contact_method": data.get("contact_method", "").strip(),
         "contact_value": _normalize_ascii(data.get("contact_value", "")),
         "available_time": data.get("contact_available_time", ""),
         "message": data.get("contact_message", ""),
@@ -1372,11 +1376,40 @@ def upsert_contact_card(line_user_id, data):
 
     with _engine().begin() as conn:
         if existing:
-            conn.execute(update(contact_cards).where(contact_cards.c.contact_card_id == contact_card_id).values(**values))
-        else:
-            values["created_at"] = now
-            conn.execute(contact_cards.insert().values(**_record_values(contact_cards, values)))
-    return contact_card_id
+            result = conn.execute(update(contact_cards).where(
+                contact_cards.c.contact_card_id == contact_card_id, _contact_owner(line_user_id)
+            ).values(**values))
+            if result.rowcount:
+                return contact_card_id
+            values["contact_card_id"] = f"contact_{uuid4().hex[:10]}"
+        insert = pg_insert if conn.dialect.name == "postgresql" else sqlite_insert
+        stmt = insert(contact_cards).values(**values, created_at=now)
+        return conn.execute(stmt.on_conflict_do_update(
+            index_elements=[contact_cards.c.line_user_id],
+            set_={key: value for key, value in values.items() if key != "contact_card_id"},
+        ).returning(contact_cards.c.contact_card_id)).scalar_one()
+
+
+def contact_share_date():
+    return func.coalesce(func.nullif(contact_share_logs.c.shared_at, ""), contact_share_logs.c.created_at)
+
+
+def contact_share_cutoff():
+    return _expires_after(days=-current_app.config["CONTACT_SHARE_RETENTION_DAYS"])
+
+
+def delete_user_contact(line_user_id):
+    with _engine().begin() as conn:
+        conn.execute(delete(contact_cards).where(_contact_owner(line_user_id)))
+        shares = select(contact_share_logs.c.contact_share_id).where(
+            contact_share_logs.c.from_user_id == line_user_id)
+        conn.execute(delete(notification_outbox).where(notification_outbox.c.notification_id.in_(shares)))
+        conn.execute(delete(contact_share_logs).where(contact_share_logs.c.from_user_id == line_user_id))
+        for role in ("provider", "requester"):
+            conn.execute(update(matching_history).where(
+                matching_history.c[f"{role}_user_id"] == line_user_id,
+                matching_history.c[f"{role}_contact_share_status"] == "shared",
+            ).values(**{f"{role}_contact_share_status": "not_requested", f"{role}_contact_shared_at": ""}))
 
 
 def upsert_contact_card_record(record):
@@ -1427,17 +1460,24 @@ def record_contact_share(match_id, match_type, from_user_id, expected_version=No
     else:
         return None, "not_match_member"
 
-    card = get_contact_card_by_user(from_user_id)
-    if not card or not card.get("contact_value"):
-        return None, "contact_card_missing"
-    if expected_version is not None and expected_version != contact_card_version(card):
-        return None, "contact_card_changed"
-    if str(card.get("is_active", "TRUE")).upper() in ("FALSE", "0", "NO", "OFF"):
-        return None, "contact_card_inactive"
-
-    shared_at = _now()
     share_id = f"share_{uuid4().hex}"
-    share_data = {
+    role = "provider" if match["provider_user_id"] == from_user_id else "requester"
+    with _engine().begin() as conn:
+        # Serialize sharing with card edits and deletion, including on SQLite.
+        owner = _contact_owner(from_user_id)
+        if conn.dialect.name == "sqlite":
+            conn.execute(update(contact_cards).where(owner).values(updated_at=contact_cards.c.updated_at))
+        card = _row_to_dict(conn.execute(select(contact_cards).where(owner).with_for_update()).first())
+        if not card or not card.get("contact_value"):
+            return None, "contact_card_missing"
+        if expected_version is not None and expected_version != contact_card_version(card):
+            return None, "contact_card_changed"
+        if str(card.get("is_active", "TRUE")).upper() in ("FALSE", "0", "NO", "OFF"):
+            return None, "contact_card_inactive"
+
+        shared_at = datetime.now().isoformat(sep=" ", timespec="microseconds")
+        share_data = {
+            "contact_share_id": share_id,
             "match_id": match_id,
             "match_type": match_type,
             "from_user_id": from_user_id,
@@ -1449,10 +1489,10 @@ def record_contact_share(match_id, match_type, from_user_id, expected_version=No
             "shared_available_time": card.get("available_time", ""),
             "shared_message": card.get("message", ""),
             "shared_at": shared_at,
+            "consent_version": "contact_share_v2",
+            "created_at": shared_at,
+            "updated_at": shared_at,
         }
-    share_data.update(contact_share_id=share_id, consent_version="contact_share_v1", created_at=shared_at, updated_at=shared_at)
-    role = "provider" if match["provider_user_id"] == from_user_id else "requester"
-    with _engine().begin() as conn:
         conn.execute(contact_share_logs.insert().values(**_record_values(contact_share_logs, share_data)))
         conn.execute(update(matching_history).where(
             matching_history.c.match_id == match_id,
@@ -1463,14 +1503,7 @@ def record_contact_share(match_id, match_type, from_user_id, expected_version=No
             matching_history.c.match_type == match_type,
             matching_history.c.status == "未対応",
         ).values(status="連絡・調整中"))
-        enqueue_notification(conn, share_id, to_user_id, "\n".join([
-            "連絡先カードが共有されました。",
-            f"お名前: {card.get('display_name', '')}",
-            f"連絡方法: {card.get('contact_method', '')}",
-            f"連絡先: {card.get('contact_value', '')}",
-            f"連絡可能時間: {card.get('available_time', '')}",
-            card.get("message", ""),
-        ]), match_id=match_id)
+        enqueue_notification(conn, share_id, to_user_id, match_id)
     return {
         "contact_share_id": share_id,
         "match": match,

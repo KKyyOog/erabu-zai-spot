@@ -9,6 +9,8 @@ from unittest.mock import Mock, patch
 from sqlalchemy import create_engine, select, update
 
 import test_workflows as fixtures
+from app import create_app
+from app.config import Config
 from app.services import db_service as db
 from app.services.notification_service import deliver_notification
 from app.services.rate_limit_service import allow_request
@@ -20,6 +22,25 @@ class SecurityTestCase(unittest.TestCase):
     tearDown = fixtures.WorkflowTestCase.tearDown
     authenticate = fixtures.WorkflowTestCase.authenticate
     post_form = fixtures.WorkflowTestCase.post_form
+
+    def test_production_requires_secure_settings_before_connecting(self):
+        production = dict(PRODUCTION=True, ALLOW_INSECURE_DEV_CONFIG=False, LINE_LOGIN_ENABLED=True,
+                          SECURITY_REQUIRE_LINE_ID_TOKEN=True, LIFF_DEBUG_LOGGING=False,
+                          LINE_CHANNEL_ID="fixture-channel", SESSION_COOKIE_SECURE=True)
+        with patch.multiple(Config, **production), patch("app.init_database") as connect:
+            with patch.object(Config, "ALLOW_INSECURE_DEV_CONFIG", True):
+                with self.assertRaisesRegex(RuntimeError, "Development and guest settings"):
+                    create_app()
+            with self.assertRaisesRegex(RuntimeError, "PostgreSQL with TLS"):
+                create_app()
+            with patch.object(Config, "DATABASE_URL", "postgresql://fixture@db.invalid/db?sslmode=disable"):
+                with self.assertRaisesRegex(RuntimeError, "PostgreSQL with TLS"):
+                    create_app()
+            connect.assert_not_called()
+            with patch.object(Config, "DATABASE_URL", "postgresql://fixture@db.invalid/db?sslmode=verify-full"):
+                response = create_app().test_client().get('/', base_url='https://localhost')
+            self.assertIn('max-age=', response.headers['Strict-Transport-Security'])
+            self.assertEqual(response.headers['Cache-Control'], 'no-store')
 
     def test_refresh_csrf_recovers_stale_form_without_bypassing_validation(self):
         self.authenticate("csrf-owner")

@@ -117,7 +117,7 @@
 
       <details class="profile-panel">
         <summary>相手に送る連絡先（あとで入力できます）</summary>
-        <p class="hint">ここで保存しただけでは送られません。問い合わせごとに、送る相手と内容を確認できます。</p>
+        <p class="hint">材の受け渡しや見学の相談に使います。保存後、選んだ相手にだけ共有できます。共有先の履歴には最長{{ CONTACT_SHARE_RETENTION_DAYS }}日間表示されます。</p>
 
         <label>共有用の表示名</label>
         <input type="text" name="contact_display_name" id="contact_display_name" placeholder="例：山田">
@@ -132,7 +132,7 @@
         </select>
 
         <label>連絡先</label>
-        <input type="text" name="contact_value" id="contact_value" placeholder="例：LINE ID、メールアドレスなど">
+        <input type="text" name="contact_value" id="contact_value" maxlength="300" placeholder="例：LINE ID、メールアドレスなど">
 
         <label>連絡しやすい時間帯</label>
         <select name="contact_available_time" id="contact_available_time">
@@ -153,6 +153,15 @@
 
     <button type="submit" id="submit-button">登録する</button>
   </form>
+  <details class="optional-fields">
+    <summary>連絡先を削除する</summary>
+    <p class="hint">保存したカードと、あなたが相手に共有した連絡先をアプリから削除します。過去のLINE通知や相手が保存したコピーは相手の手元に残る場合があります。</p>
+    <form method="post" action="{{ url_for('users.delete_contact') }}" data-confirm-message="連絡先カードと共有した連絡先を削除しますか？">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="confirm" value="delete">
+      <button type="submit" class="secondary-button">連絡先カードと共有済みの連絡先を削除</button>
+    </form>
+  </details>
 </section>
 
 <section class="card tab-panel" id="materials-panel" hidden>

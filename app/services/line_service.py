@@ -132,8 +132,10 @@ def get_line_official_account_id():
         return ""
 
 
-def build_line_official_account_message_url(text):
-    official_account_id = get_line_official_account_id()
+def build_line_official_account_message_url(text, official_account_id=None):
+    if official_account_id is None:
+        official_account_id = get_line_official_account_id()
+    official_account_id = official_account_id.strip()
     if not official_account_id:
         return ""
     return (

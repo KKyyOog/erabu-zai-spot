@@ -90,6 +90,9 @@ class UiFlowTestCase(unittest.TestCase):
         self.assertEqual(len(self.shares()), 1)
         self.assertIn("tab=matches", response.location)
         send.assert_called_once()
+        self.assertEqual(send.call_args.args[0], 'visitor')
+        self.assertIn('tab=matches', send.call_args.args[1])
+        self.assertNotIn('090-1234-5678', send.call_args.args[1])
 
     def test_direct_post_without_confirmation_does_not_share(self):
         response = self.post_form(self.prepare_match(), {})
@@ -145,6 +148,45 @@ class UiFlowTestCase(unittest.TestCase):
             db.update_matching_status(match_id, 'material', 'owner', '成立')
             db.record_contact_share(match_id, 'material', 'owner')
             self.assertEqual(db.get_matching_history_by_user('visitor')[0]['status'], '成立')
+
+    def test_deleting_contact_removes_outgoing_copies_and_their_notifications(self):
+        route = self.prepare_match()
+        match_id = route.split('/')[-2]
+        with self.app.app_context():
+            sent, error = db.record_contact_share(match_id, 'material', 'owner')
+            self.assertIsNone(error)
+            db.upsert_contact_card('visitor', {'contact_method': 'メール', 'contact_value': 'fixture@example.invalid'})
+            received, error = db.record_contact_share(match_id, 'material', 'visitor')
+            self.assertIsNone(error)
+
+        delete_path = '/users/me/contact/delete'
+        self.assertEqual(self.client.post(delete_path, data={'confirm': 'delete'}).status_code, 400)
+        self.assertEqual(self.post_form(delete_path, {}).status_code, 400)
+        self.authenticate('visitor')
+        headers = {'X-CSRF-Token': self.csrf_token}
+        activity = {'userId': 'visitor', 'scope': 'activity'}
+        self.assertIsNotNone(self.client.post('/users/me/data', json=activity, headers=headers)
+                             .json['matching_history'][0]['received_contact'])
+        self.authenticate('owner')
+        self.post_form(delete_path, {'confirm': 'delete', 'line_user_id': 'visitor'})
+        self.authenticate('visitor')
+        payload = self.client.post('/users/me/data', json=activity, headers=headers).json
+        self.assertIsNone(payload['matching_history'][0]['received_contact'])
+        with self.app.app_context(), db._engine().connect() as conn:
+            self.assertIsNone(db.get_contact_card_by_user('owner'))
+            self.assertIsNotNone(db.get_contact_card_by_user('visitor'))
+            self.assertEqual(conn.execute(select(db.contact_share_logs.c.from_user_id)).scalars().all(), ['visitor'])
+            notification_ids = set(conn.execute(select(db.notification_outbox.c.notification_id)).scalars())
+            self.assertNotIn(sent['contact_share_id'], notification_ids)
+            self.assertIn(received['contact_share_id'], notification_ids)
+
+    def test_share_form_rejects_invalid_email(self):
+        route = self.prepare_match()
+        response = self.post_form(route, {'action': 'save_contact', 'contact_method': 'メール', 'contact_value': 'invalid'})
+        self.assertIn('edit=1', response.location)
+        self.assertEqual(self.shares(), [])
+        with self.app.app_context():
+            self.assertEqual(db.get_contact_card_by_user('owner')['contact_method'], '電話')
 
     def test_search_area_and_pagination_preserve_conditions(self):
         with self.app.app_context():

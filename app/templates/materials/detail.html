@@ -96,7 +96,7 @@
       <label>問い合わせメッセージ（任意）</label>
       <textarea name="message" maxlength="1000" rows="3" placeholder="{{ '提供できそうな材があります。' if material.post_type == 'request' else '受け渡し方法や現物確認について相談したいです。' }}"></textarea>
 
-      <p class="hint">送信後は、マイページの「問い合わせ」で確認できます。</p>
+      <p class="hint">電話番号やメールアドレスは入力せず、送信後にマイページの「問い合わせ」から連絡先カードを使って共有してください。</p>
       <button type="submit">
         {{ '提供できます・問い合わせる' if material.post_type == 'request' else 'この材について問い合わせる' }}
       </button>

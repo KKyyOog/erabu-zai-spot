@@ -33,7 +33,7 @@
     {% if card.available_time %}<div><dt>連絡しやすい時間</dt><dd>{{ card.available_time }}</dd></div>{% endif %}
     {% if card.message %}<div><dt>ひとこと</dt><dd>{{ card.message }}</dd></div>{% endif %}
   </dl>
-  <p class="hint">共有すると相手の履歴に保存され、LINE通知にも記載されます。相手が受け取った内容は取り消せません。</p>
+  <p class="hint">連絡先は相手の問い合わせ履歴に最長{{ CONTACT_SHARE_RETENTION_DAYS }}日間表示されます。LINEには更新のお知らせが届きます。マイページから共有済みの連絡先を削除できます。相手が保存したコピーは相手の手元に残る場合があります。</p>
   <form method="post">
     <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="contact_version" value="{{ contact_version }}">

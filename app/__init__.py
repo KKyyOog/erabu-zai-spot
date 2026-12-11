@@ -7,6 +7,8 @@ from datetime import datetime
 
 import truststore
 from flask import Flask, abort, g, jsonify, render_template, request, session
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.routes.materials import materials_bp
@@ -15,10 +17,11 @@ from app.routes.link import link_bp
 from app.routes.callback import callback_bp
 from app.routes.admin import admin_bp
 from app.config import Config
-from app.services.db_service import init_database
+from app.services.db_service import init_database, _normalize_database_url
 from app.services.image_service import image_delivery_url
 from app.services.liff_service import liff_url_for
 from app.services.liff_diagnostics import DIAGNOSTIC_SCHEMA
+from app.services.line_service import build_line_official_account_message_url
 from app.services.line_auth_service import LineAuthUnavailable, session_identity_is_fresh
 from app.services.rate_limit_service import allow_request
 
@@ -37,6 +40,27 @@ def create_app():
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxy_hops, x_proto=0,
             x_host=0, x_port=0, x_prefix=0)
     app.config["LIFF_ID"] = str(app.config.get("LIFF_ID") or "").strip()
+    if app.config["CONTACT_SHARE_RETENTION_DAYS"] < 1:
+        raise RuntimeError("CONTACT_SHARE_RETENTION_DAYS must be positive")
+    if app.config["PRODUCTION"]:
+        if (
+            app.config["ALLOW_INSECURE_DEV_CONFIG"]
+            or not app.config["LINE_LOGIN_ENABLED"]
+            or not app.config["SECURITY_REQUIRE_LINE_ID_TOKEN"]
+            or app.config["LIFF_DEBUG_LOGGING"]
+            or os.getenv("FLASK_DEBUG", "").lower() in ("1", "true", "yes", "on")
+        ):
+            raise RuntimeError("Development and guest settings must be disabled in production")
+        required = ("LIFF_ID", "LINE_CHANNEL_ID", "LINE_CHANNEL_SECRET", "LINE_CHANNEL_ACCESS_TOKEN", "LINE_OFFICIAL_ACCOUNT_ID")
+        if any(not str(app.config.get(key, "")).strip() for key in required):
+            raise RuntimeError("Production LINE settings are incomplete")
+        with app.app_context():
+            try:
+                database = make_url(_normalize_database_url(app.config["DATABASE_URL"]))
+            except ArgumentError:
+                raise RuntimeError("Production database configuration is invalid") from None
+        if database.get_backend_name() != "postgresql" or database.query.get("sslmode") not in ("require", "verify-ca", "verify-full"):
+            raise RuntimeError("Production requires PostgreSQL with TLS")
     app.logger.info(
         "[LINE CONFIG] login_enabled=%s liff_id_present=%s liff_id_length=%d",
         app.config["LINE_LOGIN_ENABLED"],
@@ -128,6 +152,7 @@ def create_app():
             "LIFF_DEBUG_LOGGING": app.config["LIFF_DEBUG_LOGGING"],
             "LIFF_DIAGNOSTIC_SCHEMA": DIAGNOSTIC_SCHEMA,
             "USER_INFO_CACHE_SECONDS": app.config["USER_INFO_CACHE_SECONDS"],
+            "CONTACT_SHARE_RETENTION_DAYS": app.config["CONTACT_SHARE_RETENTION_DAYS"],
             "liff_url_for": liff_url_for,
             "csrf_token": csrf_token,
             "new_submission_key": lambda: secrets.token_hex(16),
@@ -220,6 +245,7 @@ def create_app():
             "materials.visit_interest": (20, 3600),
             "materials.report_post": (10, 3600),
             "users.share_contact": (20, 3600),
+            "users.delete_contact": (20, 3600),
             "users.update_match_status": (60, 3600),
             "materials.submit": (20, 3600),
             "materials.submit_request": (20, 3600),
@@ -261,6 +287,8 @@ def create_app():
 
     @app.after_request
     def add_security_headers(response):
+        if app.config["PRODUCTION"]:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         debug_started_at = getattr(g, "liff_debug_started_at", None)
         if debug_started_at is not None:
             app.logger.info(
@@ -294,15 +322,16 @@ def create_app():
 
     @app.route("/")
     def index():
-        return render_template("users/me.html")
+        return render_template("users/me.html"), {"Cache-Control": "no-store"}
 
     @app.route("/guide")
     def usage_guide():
-        return render_template("help.html")
+        return help_page()
 
     @app.route("/help")
     def help_page():
-        return render_template("help.html")
+        return render_template("help.html", support_url=build_line_official_account_message_url(
+            "", official_account_id=app.config["LINE_OFFICIAL_ACCOUNT_ID"]))
 
     @app.route("/about")
     def homepage():

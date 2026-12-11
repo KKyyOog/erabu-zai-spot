@@ -2,12 +2,13 @@ import time
 import unittest
 from unittest.mock import patch
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 import test_workflows as fixtures
 from app.services import db_service as db
 from app.services.admin_service import dashboard
 from app.services.maintenance_service import clean_operational_data
 from app.services.notification_service import drain_notifications
+from scripts.migrate_contact_privacy import migrate
 
 
 class MaintenanceTestCase(unittest.TestCase):
@@ -69,12 +70,13 @@ class MaintenanceTestCase(unittest.TestCase):
                     dict(bucket_key="expired", count=1, expires_at=old),
                     dict(bucket_key="active", count=1, expires_at=now + 600)])
             result = clean_operational_data()
-            self.assertEqual(result, dict(sent_notifications=1, operation_logs=3, expired_rate_limits=1))
+            self.assertEqual(result, dict(expired_contact_shares=0, sent_notifications=1,
+                failed_notifications=1, operation_logs=4, expired_rate_limits=1))
             with db._engine().connect() as conn:
                 self.assertEqual(set(conn.execute(select(db.notification_outbox.c.notification_id)).scalars()),
-                    {"pending", "failed", "recent", "recent_delivery"})
+                    {"pending", "recent", "recent_delivery"})
                 self.assertEqual(set(conn.execute(select(db.operations.c.event_id)).scalars()),
-                    {"notification_job_latest", "failed_error", "pending_error", "report", "resolution", "audit", "match"})
+                    {"notification_job_latest", "pending_error", "report", "resolution", "audit", "match"})
                 self.assertEqual(conn.execute(select(db.request_buckets.c.bucket_key)).scalar(), "active")
             self.assertEqual(sum(clean_operational_data().values()), 0)
 
@@ -90,6 +92,44 @@ class MaintenanceTestCase(unittest.TestCase):
             clean_operational_data()
             with db._engine().connect() as conn:
                 self.assertEqual(len(conn.execute(select(db.notification_outbox)).all()), 1)
+
+    def test_old_shares_are_hidden_before_cleanup(self):
+        with self.app.app_context():
+            post = db.append_material({'line_user_id': 'fixture-owner', 'title': '検証用'})
+            match = db.append_matching_history({'material_id': post, 'provider_user_id': 'fixture-owner',
+                                                'requester_user_id': 'fixture-recipient'})
+            db.upsert_contact_card('fixture-owner', {'contact_method': 'メール', 'contact_value': 'fixture@example.invalid'})
+            db.record_contact_share(match, 'material', 'fixture-owner')
+            self.assertIsNotNone(db.get_matching_history_by_user('fixture-recipient')[0]['received_contact'])
+            with db._engine().begin() as conn:
+                old_date = db._expires_after(-91)
+                conn.execute(update(db.contact_share_logs).values(shared_at=old_date))
+                conn.execute(update(db.matching_history).values(provider_contact_shared_at=old_date))
+            self.assertIsNone(db.get_matching_history_by_user('fixture-recipient')[0]['received_contact'])
+            self.assertEqual(db.get_matching_history_by_user('fixture-owner')[0]['provider_contact_share_status'], 'not_requested')
+            self.assertEqual(clean_operational_data()['expired_contact_shares'], 1)
+
+    def test_legacy_notification_is_blocked_even_before_migration(self):
+        now = int(time.time())
+        legacy_body = db.MATCH_NOTIFICATION_HEADER + 'fixture@example.invalid'
+        with self.app.app_context():
+            with db._engine().begin() as conn:
+                for key in ('legacy_pending', 'legacy_archive'):
+                    self.add_notification(conn, key, 'pending', now, now)
+                    conn.execute(update(db.notification_outbox).where(db.notification_outbox.c.notification_id == key)
+                                 .values(message=legacy_body))
+                self.add_notification(conn, 'safe_notification', 'pending', now, now)
+            from app.services.notification_service import deliver_notification
+            with patch('app.services.notification_service.send_line_message') as sender:
+                self.assertFalse(deliver_notification('legacy_pending'))
+                sender.assert_not_called()
+            self.assertEqual(migrate(db._engine()), 1)
+            self.assertEqual(migrate(db._engine()), 0)
+            with db._engine().connect() as conn:
+                rows = conn.execute(select(db.notification_outbox)).mappings().all()
+            messages = {row['notification_id']: (row['status'], row['message']) for row in rows}
+            self.assertEqual(messages, {'legacy_pending': ('failed', ''), 'legacy_archive': ('failed', ''),
+                                        'safe_notification': ('pending', 'private message')})
 
     def test_existing_daily_command_also_cleans_operational_data(self):
         with patch("app.routes.materials.clean_upload_jobs", return_value=0), patch(

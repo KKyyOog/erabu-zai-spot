@@ -4,7 +4,9 @@ import time
 from flask import current_app
 from sqlalchemy import select, update
 
-from app.services.db_service import _engine, notification_outbox, record_operation
+from app.services.db_service import (
+    MATCH_NOTIFICATION_HEADER, MATCH_NOTIFICATION_PREFIX, _engine, notification_outbox, record_operation,
+)
 from app.services.line_service import send_line_message
 
 
@@ -21,6 +23,13 @@ def deliver_notification(notification_id, sender=None):
             return False
         row = dict(conn.execute(select(notification_outbox).where(
             notification_outbox.c.notification_id == notification_id)).first()._mapping)
+        if (row["message"].startswith(MATCH_NOTIFICATION_HEADER)
+            and not row["message"].startswith(MATCH_NOTIFICATION_PREFIX)):
+            conn.execute(update(notification_outbox).where(
+                notification_outbox.c.notification_id == notification_id
+            ).values(status="failed", message="", next_attempt_at=0))
+            record_operation(conn, "notification_error", notification_id, detail="旧形式の通知を停止しました")
+            return False
     # Stop before LINE's retry-key validity expires; an operator can inspect
     # exhausted jobs without risking an automatic duplicate delivery.
     sent = False
@@ -36,7 +45,7 @@ def deliver_notification(notification_id, sender=None):
             reason = f"LINE API HTTP {status}" if isinstance(status, int) else "LINE APIへの接続または送信に失敗"
             if isinstance(status, int) and 400 <= status < 500 and status != 429:
                 exhausted = True
-            current_app.logger.exception("[NOTIFICATION] delivery failed id=%s", notification_id)
+            current_app.logger.warning("[NOTIFICATION] delivery failed id=%s status=%s", notification_id, status)
     with _engine().begin() as conn:
         result = conn.execute(update(notification_outbox).where(
             notification_outbox.c.notification_id == notification_id,
