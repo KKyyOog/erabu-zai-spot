@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="card">
+  <h2>運営へのお問い合わせ</h2>
+  <p>お問い合わせや返信の確認には、LINEでのログインが必要です。</p>
+  {% if LINE_LOGIN_ENABLED %}
+  <p>ログイン画面が表示されない場合は、LINEから開き直してください。</p>
+  <script>
+    window.LIFF_ID = {{ LIFF_ID|tojson }};
+    window.REQUIRE_LIFF_LOGIN = true;
+    window.addEventListener('line-authenticated', () => window.location.reload(), {once: true});
+  </script>
+  <script src="{{ url_for('static', filename='js/liff.js', v='20261211-admin-session') }}" defer></script>
+  {% endif %}
+  <a href="{{ url_for('help_page') }}">ヘルプへ戻る</a>
+</section>
+{% endblock %}

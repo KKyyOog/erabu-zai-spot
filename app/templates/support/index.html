@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="card">
+  <h2>運営へのお問い合わせ</h2>
+  {% if support_enabled %}{% include 'support/_form.html' %}{% endif %}
+</section>
+<section class="card">
+  <h2>受付履歴</h2>
+  {% for inquiry in inquiries %}
+  <article class="history-card">
+    <p>{{ inquiry.created_at|inquiry_time }} · {{ '返信あり' if inquiry.replied_at else '受付済み' }}</p>
+    <a href="{{ url_for('support.detail', inquiry_id=inquiry.inquiry_id) }}">{{ inquiry.message|truncate(72) }}</a>
+  </article>
+  {% else %}<p>受付済みのお問い合わせはありません。</p>{% endfor %}
+  {% if page > 1 or has_next %}
+  <nav class="pagination" aria-label="受付履歴のページ切り替え">
+    {% if page > 1 %}<a href="{{ url_for('support.index', page=page-1) }}">前へ</a>{% endif %}
+    {% if has_next %}<a href="{{ url_for('support.index', page=page+1) }}">次へ</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endblock %}

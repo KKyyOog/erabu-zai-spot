@@ -1,0 +1,9 @@
+<form method="post" action="{{ url_for('support.submit') }}">
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="submission_key" value="{{ new_submission_key() }}">
+  <label for="support-message">お問い合わせ内容</label>
+  <p id="support-limit" class="hint">2,000文字まで。電話番号やメールアドレスの記入はお控えください。運営の返信は受付履歴から確認でき、公式LINEを友だち追加している場合はLINEでもお知らせします。</p>
+  {% if form_error %}<p id="support-error" class="field-error" role="alert">{{ form_error }}</p>{% endif %}
+  <textarea id="support-message" name="message" rows="6" maxlength="2000" required aria-describedby="support-limit{% if form_error %} support-error{% endif %}">{{ draft|default('') }}</textarea>
+  <button type="submit">運営に送信する</button>
+</form>

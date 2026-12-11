@@ -1,37 +1,6 @@
 {% extends "base.html" %}
 
 {% block content %}
-<section id="user-page-skeleton" class="skeleton-screen user-page-skeleton" role="status" aria-live="polite">
-  <p class="loading-message">マイページを準備しています。少しお待ちください。</p>
-  <div class="skeleton-line skeleton-line--medium" aria-hidden="true"></div>
-  <div class="skeleton-card" aria-hidden="true">
-    <div class="skeleton-line skeleton-line--title"></div>
-    <div class="skeleton-line skeleton-line--short"></div>
-    <div class="skeleton-form-grid user-page-skeleton__status">
-      <div class="skeleton-field"></div>
-      <div class="skeleton-field"></div>
-    </div>
-  </div>
-  <div class="user-page-skeleton__panels" aria-hidden="true">
-    <div class="skeleton-card">
-      <div class="skeleton-line skeleton-line--medium"></div>
-      <div class="skeleton-field"></div>
-      <div class="skeleton-field"></div>
-      <div class="skeleton-field"></div>
-      <div class="skeleton-field"></div>
-    </div>
-    <div class="skeleton-card">
-      <div class="skeleton-line skeleton-line--medium"></div>
-      <div class="skeleton-field"></div>
-      <div class="skeleton-field"></div>
-      <div class="skeleton-field"></div>
-      <div class="skeleton-field"></div>
-    </div>
-  </div>
-  <div class="skeleton-button" aria-hidden="true"></div>
-</section>
-
-<div id="user-page-live" class="user-page-live" hidden aria-busy="true">
 <h2>マイページ</h2>
 <p class="page-intro">確認したい項目を選んでください。</p>
 <nav class="page-tabs" aria-label="マイページの表示切り替え">
@@ -39,16 +8,13 @@
   <button type="button" class="page-tab" data-tab-target="materials-panel">自分の投稿</button>
   <button type="button" class="page-tab active" data-tab-target="profile-panel">プロフィール</button>
 </nav>
+<div id="status" class="user-page-status" role="status"></div>
 
 <section class="card user-page-card tab-panel active" id="profile-panel">
   <div class="section-heading">
     <div>
       <h2 id="form-title">ユーザー情報</h2>
       <p id="profile-note" class="hint"></p>
-    </div>
-    <div id="loading-status" class="loading-status" role="status" aria-live="polite">
-      <span class="loading-spinner" aria-hidden="true"></span>
-      <span id="status">利用情報を準備しています...</span>
     </div>
   </div>
 
@@ -68,6 +34,7 @@
     </button>
   </aside>
 
+  <div id="profile-actions" hidden>
   <form id="user-form" method="post" action="{{ url_for('users.me_save') }}" data-unsaved>
     <input type="hidden" name="line_user_id" id="line_user_id">
     <input type="hidden" name="user_id" id="user_id">
@@ -151,7 +118,7 @@
       </details>
     </div>
 
-    <button type="submit" id="submit-button">登録する</button>
+    <button type="submit" id="submit-button" disabled>登録する</button>
   </form>
   <details class="optional-fields">
     <summary>連絡先を削除する</summary>
@@ -162,6 +129,7 @@
       <button type="submit" class="secondary-button">連絡先カードと共有済みの連絡先を削除</button>
     </form>
   </details>
+  </div>
 </section>
 
 <section class="card tab-panel" id="materials-panel" hidden>
@@ -172,10 +140,11 @@
       <a class="button-link compact" href="{{ url_for('materials.register') }}">新しく投稿する</a>
     </div>
   </div>
+  <div class="hint" data-activity-status role="status"></div>
   <h4>材</h4>
-  <div id="materials-container"><p>読み込み中...</p></div>
+  <div id="materials-container"></div>
   <h4>解体物件</h4>
-  <div id="demolitions-container"><p>読み込み中...</p></div>
+  <div id="demolitions-container"></div>
 </section>
 
 <section class="card tab-panel" id="matches-panel" hidden>
@@ -186,9 +155,9 @@
     <ol><li>連絡先を送る（送信前に内容を確認）</li><li>相手の連絡先へ直接相談する</li><li>受け渡し・見学が終わったら完了を伝える</li></ol>
     <p class="hint">公式アカウントのLINEはお知らせ用です。連絡先の送受信状況は自動で反映されます。</p>
   </details>
-  <div id="matching-history-container"><p>読み込み中...</p></div>
+  <div class="hint" data-activity-status role="status"></div>
+  <div id="matching-history-container"></div>
 </section>
-</div>
 
 <script>
   window.LIFF_ID = {{ LIFF_ID|tojson }};
@@ -199,7 +168,8 @@
   let currentIdToken = '';
   let currentAuthMode = '';
   let liffInitialized = false;
-  let userPageSkeletonTimer = null;
+  let pageStatusTimer;
+  const verifiedUserId = {{ verified_user_id|tojson }};
   const LIFF_TRACE_ID = window.LIFF_TRACE_ID || (
     window.crypto?.randomUUID?.() || `liff-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
   );
@@ -256,15 +226,18 @@
       showUnavailableState(reason === 'in_client'
         ? 'LINE認証の有効期限が切れました。画面を閉じて、LINEから開き直してください。'
         : 'LINEの再認証が完了しませんでした。少し待ってから画面を開き直してください。');
-    }, () => setLoading(true, 'LINEへ再ログインしています...'));
+    }, () => setPageStatus('LINEへ再ログインしています...'));
   }
 
   let hasRegisteredProfile = false;
   let userSelectedTab = false;
   const pageTabIds = {profile: 'profile-panel', materials: 'materials-panel', matches: 'matches-panel'};
+  const pageParams = new URLSearchParams(window.location.search);
+  const tabFromQuery = pageParams.get('notification_required') === '1' ? 'profile' : pageParams.get('tab');
+  const requestedTab = Object.keys(pageTabIds).includes(tabFromQuery) ? tabFromQuery : '';
 
   function selectPageTab(name, remember = false) {
-    const targetId = pageTabIds[name] || pageTabIds.profile;
+    const targetId = pageTabIds[name];
     document.querySelectorAll('[data-tab-target]').forEach(tab => {
       const active = tab.dataset.tabTarget === targetId;
       tab.classList.toggle('active', active);
@@ -308,7 +281,8 @@
         event.preventDefault(); tabs[next].click(); tabs[next].focus();
       });
     });
-    selectPageTab('profile');
+    const useSavedSession = verifiedUserId && !window.LineAuth.needsCallbackInitialization();
+    selectPageTab(requestedTab || (useSavedSession ? 'matches' : 'profile'));
   }
 
   function getLiffDebugContext() {
@@ -788,34 +762,9 @@
     document.getElementById('submit-button').disabled = !enabled;
   }
 
-  function setLoading(isLoading, message) {
-    const loadingStatus = document.getElementById('loading-status');
-    const status = document.getElementById('status');
-    loadingStatus.classList.toggle('is-loading', isLoading);
-    status.textContent = message;
-  }
-
-  function setUserPageSkeleton(isLoading) {
-    const skeleton = document.getElementById('user-page-skeleton');
-    const liveContent = document.getElementById('user-page-live');
-    skeleton.hidden = !isLoading;
-    liveContent.hidden = isLoading;
-    liveContent.setAttribute('aria-busy', isLoading ? 'true' : 'false');
-    if (!isLoading && userPageSkeletonTimer) {
-      window.clearTimeout(userPageSkeletonTimer);
-      userPageSkeletonTimer = null;
-    }
-  }
-
-  function startUserPageSkeletonFallback() {
-    if (userPageSkeletonTimer) {
-      window.clearTimeout(userPageSkeletonTimer);
-    }
-    userPageSkeletonTimer = window.setTimeout(() => {
-      setUserPageSkeleton(false);
-      setLoading(false, '読み込みに時間がかかっています。画面を開き直してください。');
-      logLiffDebug('page.skeleton_timeout', getLiffDebugContext(), 'warning');
-    }, 12000);
+  function setPageStatus(message = '') {
+    window.clearTimeout(pageStatusTimer);
+    document.getElementById('status').textContent = message;
   }
 
   function setIdentityFields(userId, idToken = '') {
@@ -988,9 +937,10 @@
     renderMatchingHistory([]);
     document.getElementById('form-title').textContent = 'ユーザー情報';
     document.getElementById('profile-note').textContent = '';
-    setLoading(false, message);
+    document.getElementById('pending-match-count').textContent = '';
+    document.getElementById('profile-actions').hidden = true;
+    setPageStatus(message);
     setSubmitEnabled(false);
-    setUserPageSkeleton(false);
   }
 
   function showRegistrationPrompt() {
@@ -999,6 +949,10 @@
   }
 
   async function loadMeActivity(userId, forceRefresh) {
+    const statusElements = document.querySelectorAll('[data-activity-status]');
+    const statusTimer = window.setTimeout(() => {
+      statusElements.forEach(status => { status.textContent = '履歴を確認しています…'; });
+    }, 400);
     try {
       const resp = await fetch('/users/me/data', {
         method: 'POST',
@@ -1044,15 +998,17 @@
       document.getElementById('materials-container').innerHTML = message;
       document.getElementById('demolitions-container').innerHTML = message;
       document.getElementById('matching-history-container').innerHTML = message;
+    } finally {
+      window.clearTimeout(statusTimer);
+      statusElements.forEach(status => { status.textContent = ''; });
     }
   }
 
   async function loadMeProfile(userId, profileDisplayName = '') {
     const startedAt = performance.now();
-    const forceRefresh = new URLSearchParams(window.location.search).get('refresh') === '1';
+    const forceRefresh = pageParams.get('refresh') === '1';
     logLiffDebug('profile.load_started', { forceRefresh });
     setIdentityFields(userId, currentIdToken);
-    setLoading(true, '登録情報を読み込んでいます...');
 
     const resp = await fetch('/users/me/data', {
       method: 'POST',
@@ -1093,7 +1049,6 @@
       fillUserForm(body.user || {});
       fillContactCard(body.contact_card || {}, body.user || {});
       document.getElementById('submit-button').textContent = '変更を保存する';
-      setLoading(false, '登録済みの情報を読み込みました。');
     } else {
       window.clearCachedUserRegistration?.(userId);
       clearUserForm();
@@ -1106,16 +1061,13 @@
       renderMatchingHistory([]);
       document.getElementById('form-title').textContent = 'ユーザー情報（新規登録）';
       document.getElementById('submit-button').textContent = '登録する';
-      setLoading(false, 'LINE表示名を取得しました。必要事項を入力してください。');
       setTimeout(showRegistrationPrompt, 0);
     }
     if (!userSelectedTab) {
-      const params = new URLSearchParams(window.location.search);
-      const requested = params.get('notification_required') === '1' ? 'profile' : params.get('tab');
-      selectPageTab(hasRegisteredProfile ? (pageTabIds[requested] ? requested : 'matches') : 'profile');
+      selectPageTab(hasRegisteredProfile ? (requestedTab || 'matches') : 'profile');
     }
-    // Show the prepared profile/tabs while activity loads in its own panels.
-    setUserPageSkeleton(false);
+    document.getElementById('profile-actions').hidden = false;
+    setPageStatus();
     await loadMeActivity(userId, forceRefresh);
   }
 
@@ -1179,51 +1131,17 @@
   }
 
   async function restoreCachedLineIdentity() {
-    const startedAt = performance.now();
-    try {
-      const response = await fetch('/link/session', {
-        method: 'GET',
-        headers: {
-          'Accept': 'application/json',
-          'X-LIFF-Trace-ID': LIFF_TRACE_ID,
-        },
-        credentials: 'same-origin',
-      });
-      const body = await response.json();
-      if (
-        !response.ok
-        || body.ok !== true
-        || body.session_valid !== true
-        || body.auth_mode !== 'line'
-        || !body.line_user_id
-      ) {
-        logLiffDebug('auth.session_cache_miss', {
-          sessionPresent: body.ok === true,
-          cacheValid: body.session_valid === true,
-          durationMs: Math.round(performance.now() - startedAt),
-        });
-        return false;
-      }
-
-      currentAuthMode = 'line';
-      currentIdToken = '';
-      setIdentityFields(body.line_user_id, '');
-      setIdentityReadiness(true);
-      document.getElementById('profile-note').textContent = 'LINE本人確認済み';
-      clearLiffLoginAttempt();
-      await Promise.all([loadCachedFriendshipStatus(), loadMeProfile(body.line_user_id)]);
-      logLiffDebug('auth.session_cache_hit', {
-        expiresInSeconds: Number(body.session_expires_in || 0),
-        durationMs: Math.round(performance.now() - startedAt),
-      });
-      return true;
-    } catch (error) {
-      logLiffDebug('auth.session_cache_failed', {
-        ...liffErrorDetails(error),
-        durationMs: Math.round(performance.now() - startedAt),
-      }, 'warning');
+    if (!verifiedUserId) {
       return false;
     }
+    currentAuthMode = 'line';
+    currentIdToken = '';
+    setIdentityReadiness(true);
+    document.getElementById('profile-note').textContent = 'LINE本人確認済み';
+    clearLiffLoginAttempt();
+    logLiffDebug('auth.session_cache_hit');
+    await Promise.all([loadCachedFriendshipStatus(), loadMeProfile(verifiedUserId)]);
+    return true;
   }
 
   async function connectLineIdentity(redirectIfLoggedOut = false) {
@@ -1284,8 +1202,7 @@
     });
     if (!linkResponse.ok) {
       if (linkResponse.status === 503) {
-        setLoading(false, 'LINE認証に一時的につながりません。');
-        setUserPageSkeleton(false);
+        setPageStatus('LINE認証に一時的につながりません。');
         window.LineAuth.showRetry(initMeFlow);
         return true;
       }
@@ -1332,10 +1249,14 @@
     window.LineAuth.clearRetry();
     const startedAt = performance.now();
     logLiffDebug('page.initialization_started', getLiffDebugContext());
-    setUserPageSkeleton(true);
-    startUserPageSkeletonFallback();
     setSubmitEnabled(false);
-    setLoading(true, '利用情報を準備しています...');
+    setPageStatus();
+    pageStatusTimer = window.setTimeout(() => {
+      setPageStatus('利用情報を確認しています…');
+      pageStatusTimer = window.setTimeout(() => {
+        setPageStatus('読み込みに時間がかかっています。画面を開き直してください。');
+      }, 11600);
+    }, 400);
 
     if (window.LINE_LOGIN_ENABLED !== true) {
       setIdentityReadiness(false, '設定が必要です');

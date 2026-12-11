@@ -453,7 +453,7 @@ async function initializeLiff() {
   }
 
   setLineAuthControls(false, "LINE確認中...");
-  if (!window.LineAuth.needsCallbackInitialization() && await restoreLineSession()) {
+  if (window.REQUIRE_FRESH_LINE_SESSION !== true && !window.LineAuth.needsCallbackInitialization() && await restoreLineSession()) {
     return;
   }
 

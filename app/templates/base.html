@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>えらぶ材すぽっと</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261210-quiet') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261211-navigation') }}">
   <script>
     window.LIFF_DEBUG_LOGGING = {{ LIFF_DEBUG_LOGGING|tojson }};
     window.LIFF_DIAGNOSTIC_SCHEMA = {{ LIFF_DIAGNOSTIC_SCHEMA|tojson }};
@@ -189,6 +189,7 @@
       document.body.removeAttribute('aria-busy');
     };
     window.addEventListener('pageshow', window.hidePageTransitionSkeleton);
+    const unobstructedNavigationPaths = new Set({{ [url_for('materials.list_materials'), url_for('users.me'), url_for('index')]|tojson }});
     document.addEventListener('click', function (event) {
       const link = event.target.closest('a[href]');
       if (
@@ -205,7 +206,7 @@
         return;
       }
       const target = new URL(link.href, window.location.href);
-      if (target.origin !== window.location.origin) {
+      if (target.origin !== window.location.origin || unobstructedNavigationPaths.has(target.pathname)) {
         return;
       }
       if (target.pathname === window.location.pathname && target.search === window.location.search && target.hash) {
@@ -223,6 +224,10 @@
         if (!window.confirm(event.target.dataset.confirmMessage)) {
           event.preventDefault();
         }
+      }
+      const form = event.target;
+      if (form.method === 'get' && unobstructedNavigationPaths.has(new URL(form.action, window.location.href).pathname)) {
+        return;
       }
       window.queueMicrotask(function () {
         if (event.defaultPrevented) {

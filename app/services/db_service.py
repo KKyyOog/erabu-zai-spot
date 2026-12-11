@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from contextlib import nullcontext
+import time
 import json
 import hashlib
 from urllib.parse import urlparse, urlencode
@@ -10,7 +11,9 @@ from flask import current_app
 from sqlalchemy import (
     Boolean,
     Column,
+    DDL,
     delete,
+    event,
     Index,
     Integer,
     func,
@@ -20,6 +23,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
     create_engine,
     literal,
     or_,
@@ -91,6 +95,23 @@ notification_outbox = Table(
     Column("created_at", Integer, nullable=False),
     Column("next_attempt_at", Integer, nullable=False, index=True),
 )
+
+support_inquiries = Table(
+    "support_inquiries", metadata,
+    Column("inquiry_id", String(36), primary_key=True),
+    Column("line_user_id", String(255), nullable=False),
+    Column("submission_key", String(32), nullable=False),
+    Column("message", Text, nullable=False),
+    Column("created_at", Integer, nullable=False),
+    Column("reply", Text, nullable=False, default=""),
+    Column("replied_at", Integer),
+    UniqueConstraint("line_user_id", "submission_key"),
+)
+Index("ix_support_inquiries_user_created", support_inquiries.c.line_user_id, support_inquiries.c.created_at)
+Index("ix_support_inquiries_created", support_inquiries.c.created_at)
+event.listen(support_inquiries, "after_create", DDL(
+    "ALTER TABLE %(fullname)s ENABLE ROW LEVEL SECURITY"
+).execute_if(dialect="postgresql"))
 
 users = Table(
     "users",
@@ -316,6 +337,7 @@ def init_database(app):
                 image_upload_jobs,
                 request_buckets,
                 notification_outbox,
+                support_inquiries,
                 line_notification_links,
                 line_notification_link_codes,
                 line_friendships,
@@ -1073,16 +1095,20 @@ def append_matching_history(data, match_type="material", prevent_duplicate=False
 
 
 def enqueue_notification(conn, notification_id, app_user_id, match_id):
-    import time
     from app.services.liff_service import build_liff_url
-    now = int(time.time())
     target = app_user_id
     if app_user_id.startswith("anon_"):
         target = conn.execute(select(line_notification_links.c.line_user_id).where(line_notification_links.c.app_user_id == app_user_id)).scalar() or ""
     path = "/users/me?" + urlencode({"tab": "matches", "refresh": "1", "match": match_id})
+    message = f"{MATCH_NOTIFICATION_PREFIX}マイページで内容をご確認ください。\n{build_liff_url(path)}"
+    enqueue_line_notification(conn, notification_id, app_user_id, target, message)
+
+
+def enqueue_line_notification(conn, notification_id, app_user_id, target, message):
+    now = int(time.time())
     conn.execute(notification_outbox.insert().values(
         notification_id=notification_id, app_user_id=app_user_id, target_user_id=target,
-        message=f"{MATCH_NOTIFICATION_PREFIX}マイページで内容をご確認ください。\n{build_liff_url(path)}",
+        message=message,
         retry_key=str(uuid4()), status="pending", attempts=0,
         created_at=now, next_attempt_at=now,
     ))

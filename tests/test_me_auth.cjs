@@ -37,12 +37,12 @@ function setup({ token = 'expired', inClient = false, loggedIn = true, status = 
     },
     logLiffDebug() {}, getLiffDebugContext: () => ({}),
     restoreCachedLineIdentity: async () => false, initializeLiffClient: async () => true,
-    setSubmitEnabled: value => calls.push(['submit', value]), setLoading() {},
+    setSubmitEnabled: value => calls.push(['submit', value]), setPageStatus() {},
     showUnavailableState: message => calls.push(['unavailable', message]),
     getCurrentLineProfile: async () => ({ userId: 'Utest' }),
     fetch: async () => { calls.push('fetch'); return { ok: status === 200, status, headers: {get: () => '12'}, json: async () => ({}) }; },
     setIdentityReadiness() {}, syncFriendshipStatus: async () => {},
-    setUserPageSkeleton() {}, initMeFlow: async () => {},
+    initMeFlow: async () => {},
     loadMeProfile: async () => calls.push('profile'),
   });
   context.window.liff = context.liff;
@@ -159,30 +159,26 @@ test('network outage offers retry without logout', async () => {
   assert.deepEqual(calls, ['retry']);
 });
 
-test('valid server session skips LIFF even after the profile cache expires', async () => {
+test('verified page session skips LIFF and the separate session request', async () => {
   const {context, calls} = setup({token: 'expired'});
-  context.fetch = async () => ({ok: true, json: async () => ({
-    ok: true, auth_mode: 'line', line_user_id: 'Utest',
-    cache_valid: false, session_valid: true, session_expires_in: 40000,
-  })});
-  context.setIdentityFields = () => {};
+  context.verifiedUserId = 'Utest';
+  context.fetch = async () => { throw new Error('no session request needed'); };
   context.loadCachedFriendshipStatus = async () => calls.push('saved friendship');
+  context.loadMeProfile = async userId => calls.push(['profile', userId]);
   context.initializeLiffClient = async () => { throw new Error('LIFF must not initialize'); };
   vm.runInContext(source('restoreCachedLineIdentity'), context);
   assert.equal(await context.connectLineIdentity(true), true);
-  assert.deepEqual(calls, ['saved friendship', 'profile']);
+  assert.deepEqual(calls, ['saved friendship', ['profile', 'Utest']]);
   assert.equal(context.currentIdToken, '');
 });
 
-test('expired server session is not reused even with a valid profile cache', async () => {
+test('a page without a verified session falls back to LIFF', async () => {
   const {context, calls} = setup();
-  context.fetch = async () => ({ok: true, json: async () => ({
-    ok: true, auth_mode: 'line', line_user_id: 'Utest',
-    cache_valid: true, session_valid: false,
-  })});
+  context.verifiedUserId = '';
+  context.initializeLiffClient = async () => { calls.push('initialize LIFF'); return false; };
   vm.runInContext(source('restoreCachedLineIdentity'), context);
-  assert.equal(await context.restoreCachedLineIdentity(), false);
-  assert.deepEqual(calls, []);
+  assert.equal(await context.connectLineIdentity(true), false);
+  assert.deepEqual(calls, ['initialize LIFF']);
 });
 
 for (const search of ['?tab=profile', '?tab=materials', '?match=123', '?notification_required=1']) {
@@ -191,13 +187,16 @@ for (const search of ['?tab=profile', '?tab=materials', '?match=123', '?notifica
     const events = [];
     let releaseActivity;
     context.window.location.search = search;
+    context.pageParams = new URLSearchParams(search);
+    context.requestedTab = context.pageParams.get('notification_required') === '1' ? 'profile' : context.pageParams.get('tab');
     context.userSelectedTab = false;
-    context.pageTabIds = {profile: 'profile-panel', materials: 'materials-panel', matches: 'matches-panel'};
     context.setIdentityFields = () => {};
     context.fillUserForm = () => events.push('profile filled');
     context.fillContactCard = () => {};
     context.selectPageTab = name => events.push(name);
-    context.setUserPageSkeleton = value => events.push(['skeleton', value]);
+    const profileActions = {hidden: true};
+    const getElement = context.document.getElementById;
+    context.document.getElementById = id => id === 'profile-actions' ? profileActions : getElement(id);
     context.fetch = async () => ({ok: true, status: 200,
       json: async () => ({ok: true, exists: true, user: {}, contact_card: {}})});
     const started = new Promise(resolve => {
@@ -211,7 +210,8 @@ for (const search of ['?tab=profile', '?tab=materials', '?match=123', '?notifica
     const loading = context.loadMeProfile('Utest');
     await started;
     const expectedTab = search.includes('materials') ? 'materials' : search.includes('match=') ? 'matches' : 'profile';
-    assert.deepEqual(events, ['profile filled', expectedTab, ['skeleton', false], 'activity started']);
+    assert.equal(profileActions.hidden, false);
+    assert.deepEqual(events, ['profile filled', expectedTab, 'activity started']);
     releaseActivity();
     await loading;
   });

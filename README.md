@@ -227,7 +227,13 @@ python scripts/migrate_posts_v2.py
 
 ## ヘルプからのLINEお問い合わせ
 
-`/help` と `/guide` では、利用者が本文をコピーし、公式LINEのトークを開いて送信します。宛先は `LINE_OFFICIAL_ACCOUNT_ID`、未設定時はMessaging APIチャンネルの公式アカウントです。本文はアプリのDBや診断ログに保存しません。公開前に、公式LINEへのリンクが想定するアカウントを開くことを確認してください。
+LINEログインと `ADMIN_LINE_USER_ID` が有効な環境では、`/help` と `/guide` のフォームから運営宛てに送信できます。問い合わせ本文と返信は `support_inquiries` に保存します。管理者は `/admin/support` で未対応の問い合わせを確認し、1件につき1回返信できます。利用者は `/help/inquiries` の受付履歴から返信を確認できます。
+
+新着は `ADMIN_LINE_USER_ID` に、返信は問い合わせを送った利用者にLINE通知します。LINEに送るのは新着のお知らせと確認画面のリンクです。通知が届くよう、担当者は公式LINEを友だち追加し、本番反映時にテスト用の問い合わせで受付と返信の両方を確認してください。通知には既存の送信・再送ジョブを使用します。[通知再送の設定](#通知再送送信制限の運用)
+
+起動時に `support_inquiries` を作成します。PostgreSQLでは作成時に行レベルセキュリティを有効にします。テーブル所有者とアプリの実行ロールが異なる環境では、所有者の接続で `scripts/migrate_contact_privacy.py --app-role <実行ロール>` を実行し、アクセス権を設定します。
+
+フォームが無効な環境では公式LINEへの問い合わせ経路を表示します。宛先は `LINE_OFFICIAL_ACCOUNT_ID`、未設定時はMessaging APIチャンネルの公式アカウントです。
 
 ## 連絡先の保護
 

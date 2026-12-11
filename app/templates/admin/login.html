@@ -15,6 +15,7 @@
 <script>
   window.LIFF_ID = {{ LIFF_ID|tojson }};
   window.REQUIRE_LIFF_LOGIN = true;
+  window.REQUIRE_FRESH_LINE_SESSION = {{ (config.ADMIN_LINE_USER_ID != '' and session.get('line_user_id') == config.ADMIN_LINE_USER_ID)|tojson }};
   window.addEventListener('line-authenticated', () => {
     window.location.reload();
   });
@@ -25,6 +26,6 @@
     }
   }, 5000);
 </script>
-<script src="{{ url_for('static', filename='js/liff.js', v='20260914-callback') }}"></script>
+<script src="{{ url_for('static', filename='js/liff.js', v='20261211-admin-session') }}"></script>
 {% endif %}
 {% endblock %}

@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block content %}
+<p class="back-link"><a href="{{ url_for('admin.index') }}">運用状況へ戻る</a></p>
+<section class="card">
+  <h2>運営へのお問い合わせ</h2>
+  {% set status = 'pending' if pending else 'all' %}
+  <nav class="filter-tabs" aria-label="お問い合わせの状態">
+    <a href="{{ url_for('admin.support_list') }}" {% if pending %}aria-current="page" class="active"{% endif %}>未対応</a>
+    <a href="{{ url_for('admin.support_list', status='all') }}" {% if not pending %}aria-current="page" class="active"{% endif %}>すべて</a>
+  </nav>
+  {% for inquiry in inquiries %}
+  <article class="history-card">
+    <p>{{ inquiry.created_at|inquiry_time }} · {{ '返信済み' if inquiry.replied_at else '未対応' }}</p>
+    <a href="{{ url_for('admin.support_detail', inquiry_id=inquiry.inquiry_id) }}">{{ inquiry.message|truncate(72) }}</a>
+  </article>
+  {% else %}<p>表示するお問い合わせはありません。</p>{% endfor %}
+  {% if page > 1 or has_next %}
+  <nav class="pagination" aria-label="お問い合わせ一覧のページ切り替え">
+    {% if page > 1 %}<a href="{{ url_for('admin.support_list', status=status, page=page-1) }}">前へ</a>{% endif %}
+    {% if has_next %}<a href="{{ url_for('admin.support_list', status=status, page=page+1) }}">次へ</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endblock %}

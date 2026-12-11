@@ -12,10 +12,11 @@ from sqlalchemy.exc import ArgumentError
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from app.routes.materials import materials_bp
-from app.routes.users import users_bp
+from app.routes.users import me, users_bp
 from app.routes.link import link_bp
 from app.routes.callback import callback_bp
 from app.routes.admin import admin_bp
+from app.routes.support import signed_in_support_user, support_admin_id, support_bp
 from app.config import Config
 from app.services.db_service import init_database, _normalize_database_url
 from app.services.image_service import image_delivery_url
@@ -40,6 +41,7 @@ def create_app():
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxy_hops, x_proto=0,
             x_host=0, x_port=0, x_prefix=0)
     app.config["LIFF_ID"] = str(app.config.get("LIFF_ID") or "").strip()
+    app.config["ADMIN_LINE_USER_ID"] = str(app.config.get("ADMIN_LINE_USER_ID") or "").strip()
     if app.config["CONTACT_SHARE_RETENTION_DAYS"] < 1:
         raise RuntimeError("CONTACT_SHARE_RETENTION_DAYS must be positive")
     if app.config["PRODUCTION"]:
@@ -98,6 +100,7 @@ def create_app():
     app.register_blueprint(link_bp)
     app.register_blueprint(callback_bp)
     app.register_blueprint(admin_bp)
+    app.register_blueprint(support_bp)
 
     @app.cli.command("send-notifications")
     def send_notifications():
@@ -247,6 +250,7 @@ def create_app():
             "users.share_contact": (20, 3600),
             "users.delete_contact": (20, 3600),
             "users.update_match_status": (60, 3600),
+            "support.submit": (10, 3600),
             "materials.submit": (20, 3600),
             "materials.submit_request": (20, 3600),
             "materials.submit_demolition": (20, 3600),
@@ -322,7 +326,7 @@ def create_app():
 
     @app.route("/")
     def index():
-        return render_template("users/me.html"), {"Cache-Control": "no-store"}
+        return me()
 
     @app.route("/guide")
     def usage_guide():
@@ -330,7 +334,10 @@ def create_app():
 
     @app.route("/help")
     def help_page():
-        return render_template("help.html", support_url=build_line_official_account_message_url(""))
+        return render_template(
+            "help.html", support_url=build_line_official_account_message_url(""),
+            support_enabled=bool(support_admin_id()), support_signed_in=bool(signed_in_support_user()),
+        ), {"Cache-Control": "no-store"}
 
     @app.route("/about")
     def homepage():

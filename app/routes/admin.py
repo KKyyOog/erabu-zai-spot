@@ -3,6 +3,9 @@ from flask import Blueprint, abort, current_app, render_template, request, redir
 from app.services.line_auth_service import session_identity_is_fresh
 from app.services.admin_service import dashboard, change_post_status
 from app.services import db_service as db
+from app.services import support_service
+from app.services.notification_service import deliver_notification
+from app.routes.support import MESSAGE_LIMIT
 from sqlalchemy import select
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -32,6 +35,44 @@ def index():
         **dashboard(kind, query, page, status)))
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@admin_bp.get("/support")
+def support_list():
+    if not _is_admin():
+        return render_template("admin/login.html"), 401, {"Cache-Control": "no-store"}
+    page = max(1, min(100000, request.args.get("page", 1, type=int)))
+    pending = request.args.get("status") != "all"
+    inquiries, has_next = support_service.list_inquiries(page, pending_only=pending)
+    return render_template("admin/support_list.html", inquiries=inquiries, page=page, has_next=has_next,
+                           pending=pending), {"Cache-Control": "no-store"}
+
+
+@admin_bp.route("/support/<uuid:inquiry_id>", methods=["GET", "POST"])
+def support_detail(inquiry_id):
+    if not _is_admin():
+        if request.method == "POST":
+            abort(403)
+        return render_template("admin/login.html"), 401, {"Cache-Control": "no-store"}
+    inquiry = support_service.get_inquiry(inquiry_id)
+    if inquiry is None:
+        abort(404)
+
+    if request.method == "POST":
+        message = request.form.get("reply", "").strip()
+        if not message or len(message) > MESSAGE_LIMIT:
+            return render_template("admin/support_detail.html", inquiry=inquiry, draft=message[:MESSAGE_LIMIT],
+                                   form_error="返信を1〜2,000文字で入力してください。"), 400, {"Cache-Control": "no-store"}
+        notification_id = support_service.save_reply(inquiry, message)
+        if not notification_id:
+            flash("このお問い合わせには返信済みです。")
+        elif deliver_notification(notification_id):
+            flash("返信を保存し、LINE通知を送信しました。")
+        else:
+            flash("返信を保存しました。LINE通知の状況は運用状況で確認できます。")
+        return redirect(url_for("admin.support_detail", inquiry_id=inquiry_id), code=303)
+
+    return render_template("admin/support_detail.html", inquiry=inquiry), {"Cache-Control": "no-store"}
 
 
 @admin_bp.route("/materials/status", methods=["POST"])

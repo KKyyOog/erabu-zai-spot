@@ -26,7 +26,8 @@ def restrict_contact_tables(conn, app_role):
     schema = quote(conn.execute(text("SELECT current_schema()")).scalar_one())
     app_role_sql = quote(app_role)
     public_grantees = ", ".join(["PUBLIC", *(quote(role) for role in public_roles if role in roles)])
-    for table in (db.users, db.matching_history, db.contact_cards, db.contact_share_logs, db.notification_outbox):
+    for table in (db.users, db.matching_history, db.contact_cards, db.contact_share_logs,
+                  db.notification_outbox, db.support_inquiries):
         table_sql = f"{schema}.{quote(table.name)}"
         conn.execute(text(f"REVOKE ALL ON TABLE {table_sql} FROM {public_grantees}"))
         conn.execute(text(f"ALTER TABLE {table_sql} ENABLE ROW LEVEL SECURITY"))
@@ -44,6 +45,7 @@ def migrate(engine, app_role=None):
             next_attempt_at=0,
         ))
         if app_role:
+            db.support_inquiries.create(conn, checkfirst=True)
             restrict_contact_tables(conn, app_role)
     return result.rowcount
 

@@ -3,7 +3,16 @@
 {% include '_usage_guide.html' %}
 <section class="card support-contact" aria-labelledby="support-title">
   <h2 id="support-title">お問い合わせ</h2>
-  <p>使い方の質問や、困っていることを自由にお書きください。</p>
+  {% if support_enabled %}
+    {% if support_signed_in %}
+      {% include 'support/_form.html' %}
+      <p><a href="{{ url_for('support.index') }}">受付履歴・返信を確認する</a></p>
+    {% else %}
+      <p>利用方法やお困りのことを運営に問い合わせできます。</p>
+      <a href="{{ liff_url_for('support.index') }}" class="button-link">LINEでログインして問い合わせる</a>
+    {% endif %}
+    {% if support_url %}<p><a href="{{ support_url }}">公式LINEのトークを開く</a></p>{% endif %}
+  {% else %}
   <p id="support-destination" class="hint">使い方や削除のご相談は、えらぶ材すぽっと公式LINEへ送ってください。ここには電話番号やメールアドレスを書かず、お困りの内容だけを入力してください。</p>
   <label for="support-message">お問い合わせ内容</label>
   <textarea id="support-message" rows="6" maxlength="2000" required aria-describedby="support-destination support-limit" placeholder="困っていることや、ご質問を入力してください"></textarea>
@@ -14,6 +23,9 @@
   </div>
   <p id="support-status" role="status" aria-live="polite">内容をコピーして、公式LINEのトークに貼り付けて送ってください。</p>
   {% if not support_url %}<p class="hint">公式LINEへのリンクを取得できませんでした。公式LINEのトークをお持ちの場合は、そちらから送ってください。</p>{% endif %}
+  {% endif %}
 </section>
+{% if not support_enabled %}
 <script src="{{ url_for('static', filename='js/support_contact.js', v='20261211') }}" defer></script>
+{% endif %}
 {% endblock %}

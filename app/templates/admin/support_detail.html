@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block content %}
+<p class="back-link"><a href="{{ url_for('admin.support_list') }}">お問い合わせ一覧へ戻る</a></p>
+<section class="card">
+  <h2>お問い合わせ</h2>
+  <p>受付番号 {{ inquiry.inquiry_id }}<br>{{ inquiry.created_at|inquiry_time }}</p>
+  <p class="match-message">{{ inquiry.message }}</p>
+</section>
+<section class="card">
+  <h2>返信</h2>
+  {% if inquiry.replied_at %}
+  <p>{{ inquiry.replied_at|inquiry_time }} · 返信済み</p>
+  <p class="match-message">{{ inquiry.reply }}</p>
+  {% else %}
+  <form method="post" action="{{ url_for('admin.support_detail', inquiry_id=inquiry.inquiry_id) }}" data-confirm-message="この内容で利用者に返信しますか？">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <label for="support-reply">利用者への返信内容</label>
+    {% if form_error %}<p id="reply-error" class="field-error" role="alert">{{ form_error }}</p>{% endif %}
+    <textarea id="support-reply" name="reply" rows="6" maxlength="2000" required{% if form_error %} aria-describedby="reply-error"{% endif %}>{{ draft|default('') }}</textarea>
+    <button type="submit">返信する</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

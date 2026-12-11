@@ -1,4 +1,4 @@
-from flask import Blueprint, abort, jsonify, make_response, render_template, request, redirect, url_for, flash, session
+from flask import Blueprint, abort, current_app, jsonify, make_response, render_template, request, redirect, url_for, flash, session
 
 from app.services.db_service import (
     append_user,
@@ -19,7 +19,7 @@ from app.services.db_service import (
 from app.services.line_service import send_line_message
 from app.services.notification_service import deliver_notification
 from app.services.onboarding_service import send_welcome_once
-from app.services.line_auth_service import LineAuthError, require_verified_line_user_id
+from app.services.line_auth_service import LineAuthError, require_verified_line_user_id, session_identity_is_fresh
 from app.services.user_cache_service import (
     get_user_profile_snapshot,
     refresh_user_profile_cache,
@@ -202,7 +202,10 @@ def update_profile(line_user_id):
 
 @users_bp.route("/me", methods=["GET"])
 def me():
-    return render_template("users/me.html")
+    user_id = session.get("line_user_id") or ""
+    if not current_app.config["LINE_LOGIN_ENABLED"] or user_id.startswith("anon_") or not session_identity_is_fresh():
+        user_id = ""
+    return render_template("users/me.html", verified_user_id=user_id), {"Cache-Control": "no-store"}
 
 
 @users_bp.route("/me/data", methods=["POST"])

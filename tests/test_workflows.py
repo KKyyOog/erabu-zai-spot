@@ -172,6 +172,7 @@ class WorkflowTestCase(unittest.TestCase):
                 "operations",
                 "image_upload_jobs",
                 "notification_outbox",
+                "support_inquiries",
                 "line_friendships",
                 "line_notification_link_codes",
                 "line_notification_links",
@@ -597,10 +598,10 @@ class WorkflowTestCase(unittest.TestCase):
         self.assertIn("window.cacheUserRegistration", page)
         self.assertIn("window.USER_INFO_CACHE_SECONDS = 600", page)
         self.assertIn("window.LINE_LOGIN_ENABLED = true", page)
-        self.assertIn('id="user-page-skeleton"', page)
-        self.assertIn('id="user-page-live" class="user-page-live" hidden', page)
+        self.assertIn('<h2>マイページ</h2>', page)
+        self.assertIn('id="profile-actions" hidden', page)
         self.assertIn('id="page-transition-skeleton"', page)
-        self.assertIn("startUserPageSkeletonFallback", page)
+        self.assertNotIn('id="user-page-skeleton"', page)
         self.assertIn("startUserPageInitialization", page)
         self.assertIn("page.head_initialized", page)
         self.assertIn("page.dom_ready", page)
@@ -620,6 +621,22 @@ class WorkflowTestCase(unittest.TestCase):
             "https://static.line-scdn.net/liff/edge/2/sdk.js",
             page,
         )
+
+    def test_my_page_bootstraps_only_a_fresh_line_session(self):
+        self.app.config["LINE_LOGIN_ENABLED"] = True
+        for user_id, authenticated_at, expected in (
+            ("U-current", int(time.time()), "U-current"),
+            ("U-expired", 0, ""),
+            ("anon_guest", int(time.time()), ""),
+        ):
+            with self.client.session_transaction() as session:
+                session["line_user_id"] = user_id
+                session["line_authenticated_at"] = authenticated_at
+            for path in ("/users/me", "/"):
+                with self.subTest(user_id=user_id, path=path):
+                    response = self.client.get(path)
+                    self.assertEqual(response.headers["Cache-Control"], "no-store")
+                    self.assertIn(f'const verifiedUserId = "{expected}";', response.get_data(as_text=True))
 
     def test_line_login_migrates_existing_guest_profile_and_posts(self):
         guest_user_id = self.start_guest_session()["line_user_id"]

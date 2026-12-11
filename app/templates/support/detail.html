@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block content %}
+<p class="back-link"><a href="{{ url_for('support.index') }}">受付履歴へ戻る</a></p>
+<section class="card">
+  <h2>お問い合わせ</h2>
+  <p>受付番号 {{ inquiry.inquiry_id }}<br>{{ inquiry.created_at|inquiry_time }}</p>
+  <p class="match-message">{{ inquiry.message }}</p>
+</section>
+<section class="card">
+  <h2>運営からの返信</h2>
+  {% if inquiry.replied_at %}
+  <p>{{ inquiry.replied_at|inquiry_time }}</p>
+  <p class="match-message">{{ inquiry.reply }}</p>
+  {% else %}<p>返信をお待ちください。</p>{% endif %}
+</section>
+{% endblock %}
