@@ -536,6 +536,12 @@ body.has-open-dialog {
 .matching-history-item .inquiry-title { margin: 14px 0 8px; font-size: 18px; overflow-wrap: anywhere; }
 .inquiry-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: #5d5548; font-size: 14px; overflow-wrap: anywhere; }
 .inquiry-message { margin-top: 8px; }
+.match-replies { list-style: none; margin: 12px 0; padding: 0; }
+.match-replies li + li { margin-top: 12px; }
+.match-replies .match-message { margin: 4px 0 0; }
+.match-reply { margin: 12px 0; }
+.match-reply summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+.profile-transport-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .inquiry-primary-action { display: grid; gap: 6px; justify-items: start; }
 .inquiry-primary-action .button-link { margin: 0; }
 .inquiry-primary-action .hint { margin: 0; }

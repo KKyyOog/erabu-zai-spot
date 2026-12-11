@@ -83,6 +83,7 @@ function setLineAuthControls(enabled, message = "") {
       button.textContent = enabled ? button.dataset.defaultLabel : (message || "LINE確認中...");
     });
   });
+  if (enabled) window.dispatchEvent(new Event("line-auth-controls-ready"));
 }
 
 function hasLineAuthValues(form) {

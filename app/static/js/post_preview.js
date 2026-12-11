@@ -10,7 +10,7 @@
     building_use: '建物用途', structure: '構造', floors: '階数',
     building_age: '築年数', condition_evaluation: '状態評価', notes: '備考',
   };
-  document.querySelectorAll('form[data-draft-kind]').forEach(form => {
+  document.querySelectorAll('form[data-requires-user-registration]').forEach(form => {
     const submit = form.querySelector('button[type=submit]');
     if (submit) submit.textContent = '公開内容を確認する';
     const dialog = document.createElement('dialog');

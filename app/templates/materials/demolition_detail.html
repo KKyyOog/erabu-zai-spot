@@ -67,13 +67,25 @@
     {% endif %}
   </dl>
 
-  {% if property_record.status == '登録済み' %}
-  <form method="post" action="{{ url_for('materials.visit_interest') }}">
+  {% if existing_match %}
+    <p>この物件への見学希望は受付済みです。</p>
+    <a class="button-link" href="{{ url_for('users.me', tab='matches', match=existing_match, refresh='1') }}">この問い合わせを開く</a>
+  {% elif own_post %}
+    <p class="hint">自分の物件への見学希望は、マイページで確認できます。</p>
+  {% elif property_record.status == '登録済み' %}
+  {% if notification_setup %}
+    <p><a class="button-link secondary" href="{{ url_for('users.me', resume=resume, notification_required='1', _anchor='notification-readiness') }}">入力前にLINE通知を設定する</a></p>
+  {% endif %}
+  <form id="post-inquiry" method="post" action="{{ url_for('materials.visit_interest') }}" data-draft-kind="viewing:{{ property_record.property_id }}" data-draft-restore="auto">
     <input type="hidden" name="property_id" value="{{ property_record.property_id }}">
     <input type="hidden" name="line_user_id" id="line_user_id">
     <input type="hidden" name="user_id" id="user_id">
-    <p class="hint">見学日時は、申し込み後に相手と相談して決めます。</p>
-    <button type="submit">見学を申し込む</button>
+    <p class="hint">送信するには、LINEでの本人確認と公式アカウントの友だち追加が必要です。見学日時は投稿者と相談して決めます。</p>
+    <label for="visit-time">候補日時（任意）</label>
+    <input id="visit-time" name="visit_time" maxlength="150" placeholder="例：土曜の午前か日曜の午後">
+    <label for="visit-message">投稿者への補足（任意）</label>
+    <textarea id="visit-message" name="message" maxlength="800" rows="3"></textarea>
+    <button type="submit">投稿者に見学希望を送る</button>
   </form>
   {% else %}<p>この物件は見学の受付を終了しています。</p>{% endif %}
   {% set report_kind = 'demolition' %}{% set report_id = property_record.property_id %}{% include 'materials/_report.html' %}
@@ -82,5 +94,5 @@
 <script>
   window.LIFF_ID = {{ LIFF_ID|tojson }};
 </script>
-<script src="{{ url_for('static', filename='js/liff.js', v='20260914-callback') }}"></script>
+<script src="{{ url_for('static', filename='js/liff.js', v='20261211-draft') }}"></script>
 {% endblock %}

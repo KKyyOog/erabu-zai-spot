@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>えらぶ材すぽっと</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261211-navigation') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261211-inquiries') }}">
   <script>
     window.LIFF_DEBUG_LOGGING = {{ LIFF_DEBUG_LOGGING|tojson }};
     window.LIFF_DIAGNOSTIC_SCHEMA = {{ LIFF_DIAGNOSTIC_SCHEMA|tojson }};
   </script>
-  <script src="{{ url_for('static', filename='js/line-auth-common.js', v='20260914-callback') }}"></script>
+  <script src="{{ url_for('static', filename='js/line-auth-common.js', v='20261211-resume') }}"></script>
   <script src="{{ url_for('static', filename='js/liff-diagnostics.js', v='20260910') }}"></script>
   <script src="{{ url_for('static', filename='js/page-cache.js', v='20261211') }}"></script>
   <script>
@@ -322,10 +322,10 @@
     {% endfor %}
   </nav>
   <script>window.COMPLETED_DRAFT = {{ completed_draft|tojson }};</script>
-  <script src="{{ url_for('static', filename='js/ui.js', v='20261209-submission') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/ui.js', v='20261211-resume') }}" defer></script>
   <script src="{{ url_for('static', filename='js/photo_controls.js', v='20261211-cache') }}" defer></script>
   <script src="{{ url_for('static', filename='js/image_upload.js', v='20260911') }}" defer></script>
   <script src="{{ url_for('static', filename='js/public_location.js', v='20260915-settlement') }}" defer></script>
-  <script src="{{ url_for('static', filename='js/post_preview.js', v='20261210-board') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/post_preview.js', v='20261211-forms') }}" defer></script>
 </body>
 </html>

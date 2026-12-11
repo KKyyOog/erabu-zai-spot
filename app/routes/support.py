@@ -4,6 +4,7 @@ import re
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
 
 from app.services import support_service
+from app.services.db_service import get_matching_history_by_id
 from app.services.line_auth_service import session_identity_is_fresh
 from app.services.notification_service import deliver_notification
 
@@ -22,6 +23,16 @@ def signed_in_support_user():
     if current_app.config["LINE_LOGIN_ENABLED"] and not user_id.startswith("anon_") and session_identity_is_fresh():
         return user_id
     return ""
+
+
+def support_match_context(reference, user_id):
+    if not user_id or not re.fullmatch(r"(material|request|viewing):[A-Za-z0-9_-]{1,64}", reference):
+        return None
+    kind, match_id = reference.split(":")
+    _, match = get_matching_history_by_id(match_id, kind)
+    if not match or user_id not in (match["provider_user_id"], match["requester_user_id"]):
+        return None
+    return {"reference": reference, "match_id": match_id, "title": match["entry_title"] or "投稿への問い合わせ"}
 
 
 @support_bp.app_template_filter("inquiry_time")
@@ -46,9 +57,10 @@ def index():
 def render_inquiry_list(user_id, status=200, **form):
     page = max(1, min(100000, request.args.get("page", 1, type=int)))
     inquiries, has_next = support_service.list_inquiries(page, user_id=user_id)
+    reference = request.form.get("about", "") if request.method == "POST" else request.args.get("about", "")
     return render_template(
         "support/index.html", inquiries=inquiries, page=page, has_next=has_next,
-        support_enabled=bool(support_admin_id()), **form,
+        support_enabled=bool(support_admin_id()), match_context=support_match_context(reference, user_id), **form,
     ), status
 
 
@@ -60,7 +72,7 @@ def submit():
     user_id = signed_in_support_user()
     if not user_id:
         flash("LINEでログインし直してから、お問い合わせを入力してください。")
-        return redirect(url_for("support.index"), code=303)
+        return redirect(url_for("support.index", about=request.form.get("about", "")[:80] or None), code=303)
 
     message = request.form.get("message", "").strip()
     key = request.form.get("submission_key", "")
@@ -70,6 +82,13 @@ def submit():
         return render_inquiry_list(user_id, 400, draft=message[:MESSAGE_LIMIT],
                                    form_error="お問い合わせ内容を1〜2,000文字で入力してください。")
 
+    reference = request.form.get("about", "")
+    context = support_match_context(reference, user_id)
+    if reference and not context:
+        return render_inquiry_list(user_id, 400, draft=message,
+                                   form_error="対象の問い合わせを確認できませんでした。内容を確認してから送信してください。")
+    if context:
+        message = f"投稿への問い合わせ番号：{context['match_id']}\n\n{message}"
     inquiry_id, notification_id = support_service.create_inquiry(user_id, key, message, admin_id)
     if notification_id:
         deliver_notification(notification_id)

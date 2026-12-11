@@ -33,7 +33,7 @@ class HomepageTestCase(unittest.TestCase):
     def test_registration_uses_liff_when_account_id_is_unavailable(self):
         self.app.config["LINE_OFFICIAL_ACCOUNT_ID"] = ""
         html = self.client.get("/about").get_data(as_text=True)
-        self.assertIn('href="https://liff.line.me/homepage-test/users/me"', html)
+        self.assertIn('href="https://liff.line.me/homepage-test/users/me?tab=profile"', html)
         self.assertNotIn("line.me/R/ti/p/", html)
 
     def test_unconfigured_registration_does_not_offer_a_broken_link(self):

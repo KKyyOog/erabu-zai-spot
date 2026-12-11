@@ -106,7 +106,8 @@ class MaintenanceTestCase(unittest.TestCase):
                 conn.execute(update(db.contact_share_logs).values(shared_at=old_date))
                 conn.execute(update(db.matching_history).values(provider_contact_shared_at=old_date))
             self.assertIsNone(db.get_matching_history_by_user('fixture-recipient')[0]['received_contact'])
-            self.assertEqual(db.get_matching_history_by_user('fixture-owner')[0]['provider_contact_share_status'], 'not_requested')
+            self.assertEqual(db.get_matching_history_by_user('fixture-owner')[0]['provider_contact_share_status'], 'expired')
+            self.assertEqual(db.get_matching_history_by_user('fixture-recipient')[0]['received_contact_state'], 'expired')
             self.assertEqual(clean_operational_data()['expired_contact_shares'], 1)
 
     def test_legacy_notification_is_blocked_even_before_migration(self):

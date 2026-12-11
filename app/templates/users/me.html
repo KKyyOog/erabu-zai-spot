@@ -22,6 +22,7 @@
     <strong>利用状況</strong>
     <div class="readiness-list">
       <p id="identity-readiness" class="readiness-item is-checking">LINE本人確認　確認中</p>
+      <p id="profile-readiness" class="readiness-item is-checking">投稿用プロフィール　確認中</p>
       <p id="notification-readiness-status" class="readiness-item is-checking" role="status" aria-live="polite">
         LINE通知　確認中
       </p>
@@ -32,10 +33,20 @@
     <button type="button" id="notification-enable-button" hidden>
       友だち追加・ブロック解除
     </button>
+    {% if official_friend_url %}<p><a id="notification-official-link" href="{{ official_friend_url }}" target="_blank" rel="noopener" hidden>LINE公式アカウントを開く</a></p>{% endif %}
+    {% if resume_url and request.args.get('notification_required') == '1' %}
+      <p><a class="button-link secondary" href="{{ resume_url }}">元の投稿で問い合わせを続ける</a></p>
+    {% endif %}
   </aside>
 
   <div id="profile-actions" hidden>
-  <form id="user-form" method="post" action="{{ url_for('users.me_save') }}" data-unsaved>
+  {% if profile_saved and resume_url and request.args.get('notification_required') != '1' %}
+    <p><a class="button-link" href="{{ resume_url }}">選んだ投稿の入力を続ける</a></p>
+  {% elif profile_saved %}
+    <p><a class="button-link secondary" href="{{ url_for('materials.register') }}">投稿する</a> <a href="{{ url_for('materials.list_materials') }}">掲載中の投稿を見る</a></p>
+  {% endif %}
+  <form id="user-form" method="post" action="{{ url_for('users.me_save') }}" data-unsaved data-draft-kind="profile" data-draft-restore="auto">
+    <input type="hidden" name="resume" value="{{ resume }}">
     <input type="hidden" name="line_user_id" id="line_user_id">
     <input type="hidden" name="user_id" id="user_id">
     <input type="hidden" name="userid" id="userid">
@@ -45,19 +56,25 @@
       <section class="profile-panel profile-panel--primary">
         <div class="panel-heading">
           <span class="entry-badge">基本情報</span>
-          <h3>名前・住所・運搬方法</h3>
+          <h3>表示名・活動エリア・運搬方法</h3>
         </div>
         <p class="hint">「必須」の3項目を入力してください。</p>
 
-        <label>名前 <span class="required-label">必須</span></label>
-        <input type="text" name="display_name" id="display_name" required placeholder="例：山田太郎">
+        <label>投稿に表示する名前 <span class="required-label">必須</span></label>
+        <input type="text" name="display_name" id="display_name" maxlength="100" required placeholder="例：やまだ">
+        <p class="hint">投稿一覧や詳細に表示されます。ニックネームも使えます。</p>
 
-        <label>普段の活動場所・住所 <span class="required-label">必須</span></label>
-        <input type="text" name="address" id="address" required placeholder="例：知名町、和泊町、現場名など">
+        <label>主な活動エリア <span class="required-label">必須</span></label>
+        <input type="text" name="address" id="address" maxlength="200" required placeholder="例：知名町、和泊町">
+        <p class="hint">町名だけで登録できます。</p>
         <p class="hint">投稿の受け渡し場所に使う場合、町名・字名（集落名）まで公開します。郵便番号・番地・建物名は場所欄に表示しません。</p>
 
         <label>材を運ぶ方法 <span class="required-label">必須</span></label>
-        <textarea name="transport_info" id="transport_info" rows="3" required placeholder="例：軽トラックで運べます／車がないので相談したいです"></textarea>
+        <textarea name="transport_info" id="transport_info" rows="2" maxlength="2000" required placeholder="例：軽トラックで運べます／車がないので相談したいです"></textarea>
+        <div class="profile-transport-options">
+          <button type="button" class="secondary-button compact" data-transport="自分で運べます">自分で運べる</button>
+          <button type="button" class="secondary-button compact" data-transport="運搬方法を相談したいです">相談したい</button>
+        </div>
         <details class="optional-fields">
           <summary>事業者名・利用区分・エリア（任意）</summary>
           <label>事業者名</label>
@@ -156,8 +173,8 @@
   <p class="hint">相手との連絡・進み具合を確認できます。</p>
   <details class="inquiry-help">
     <summary>やりとりの流れ</summary>
-    <ol><li>連絡先を送る（送信前に内容を確認）</li><li>相手の連絡先へ直接相談する</li><li>受け渡し・見学が終わったら完了を伝える</li></ol>
-    <p class="hint">公式アカウントのLINEはお知らせ用です。連絡先の送受信状況は自動で反映されます。</p>
+    <ol><li>この履歴で条件や候補日を相談する</li><li>直接連絡が必要なら、確認画面から連絡先を共有する</li><li>受け渡し・見学が終わったら完了を伝える</li></ol>
+    <p class="hint">公式アカウントのLINEは、投稿への問い合わせや返信のお知らせに使います。</p>
   </details>
   <div class="hint" data-activity-status role="status"></div>
   <div id="matching-history-container">
@@ -692,6 +709,13 @@
       container.innerHTML = '<div class="empty-state"><h4>まだ問い合わせはありません</h4><p>気になる材に問い合わせると、ここで連絡先や進み具合を確認できます。</p><a class="button-link" href="/materials/list">すぽっとを見る</a></div>';
       return;
     }
+    const active = history.filter(match => !['成立', '辞退'].includes(match.status));
+    const finished = history.filter(match => ['成立', '辞退'].includes(match.status));
+    const openCounts = new Map();
+    for (const match of active) {
+      const key = `${match.match_type}:${match.entry_id}`;
+      openCounts.set(key, (openCounts.get(key) || 0) + 1);
+    }
     const render = match => {
       const type = match.match_type || 'material';
       const provider = match.provider_user_id === userId;
@@ -701,7 +725,14 @@
       const done = ['成立', '辞退'].includes(match.status);
       const name = escapeHtml(match.other_display_name || '相手');
       const action = `/users/matches/${encodeURIComponent(type)}/${encodeURIComponent(match.match_id)}`;
-      const label = match.status === '成立' ? '完了' : match.status === '辞退' ? '見送り' : received ? '連絡先が届いています' : sent ? '相手の連絡先待ち' : incoming ? '連絡先を送って返信' : '相手の返答待ち';
+      const replies = match.replies || [];
+      const lastReply = replies.at(-1);
+      const label = match.status === '成立' ? '完了' : match.status === '辞退' ? '見送り' : received ? '連絡先が届いています' : lastReply ? (lastReply.sent ? '相手の返答待ち' : '相手から返信あり') : incoming ? '返信できます' : '相手の返答待ち';
+      const contactLabels = {expired: '共有期限切れ', revoked: '共有取り消し'};
+      const sentState = provider ? match.provider_contact_share_status : match.requester_contact_share_status;
+      const sentLabel = sent ? '送信済み' : contactLabels[sentState] || '未送信';
+      const receivedLabel = received ? '受信済み' : contactLabels[match.received_contact_state] || '未受信';
+      const notificationLabel = {pending: 'LINE通知は再送待ちです。', failed: 'LINE通知を送れませんでした。', sent: '相手へのLINE通知をLINE側が受け付けました。'}[match.inquiry_notification_state];
       let contact = '';
       if (received) {
         const value = received.contact_value || '';
@@ -721,10 +752,22 @@
         <input type="hidden" name="expected_updated_at" value="${escapeHtml(match.updated_at || '')}">
         <input type="hidden" name="line_user_id" value="${escapeHtml(userId)}">
         <input type="hidden" name="id_token" value="${escapeHtml(currentIdToken)}">`;
+      const replyFieldId = `reply-${escapeHtml(match.match_id)}`;
+      const replyKey = globalThis.crypto?.randomUUID?.().replace(/-/g, '') || '';
+      const replyForm = `<details class="match-reply"><summary>条件を相談する・返信する</summary>
+        <form method="post" action="${action}/reply" data-draft-kind="reply:${escapeHtml(match.match_id)}" data-draft-restore="auto">
+          ${fields}<input type="hidden" name="submission_key" value="${replyKey}">
+          <label for="${replyFieldId}">返信（500文字まで）</label>
+          <p class="hint" id="${replyFieldId}-hint">電話番号や詳しい住所は、共有前に相手と相談してください。</p>
+          <textarea id="${replyFieldId}" name="message" rows="3" maxlength="500" aria-describedby="${replyFieldId}-hint" required></textarea>
+          <button type="submit">相手に返信する</button>
+        </form></details>`;
+      const otherOpen = (openCounts.get(`${match.match_type}:${match.entry_id}`) || 1) - 1;
+      const published = !['closed', 'expired', 'deleted', '削除済み', '受付終了'].includes(match.entry_status);
       const completion = `<details class="match-completion"><summary>${type === 'viewing' ? '見学が終わったら' : '受け渡しが終わったら'}</summary>
         <form method="post" action="${action}/status" data-confirm-message="この問い合わせを完了にして、相手に通知します。よろしいですか？">
           ${fields}<input type="hidden" name="status" value="成立">
-          ${match.entry_owner_id === userId && type !== 'viewing' ? `<label>この投稿で、ほかの問い合わせも受け付けますか？<select name="completion_action"><option value="keep">まだ受け付ける</option><option value="close">掲載を終了する</option></select></label>` : ''}
+           ${match.entry_owner_id === userId && type !== 'viewing' && published ? `<label>この投稿の新規問い合わせ</label><select name="completion_action" aria-label="この投稿の新規問い合わせ"><option value="keep">引き続き受け付ける</option><option value="close">新規受付を停止する</option></select><p class="hint">ほかに進行中の問い合わせが${otherOpen}件あります。新規受付を停止しても、進行中のやり取りは続けられます。</p>` : ''}
           <button type="submit">${type === 'viewing' ? '見学' : '受け渡し'}完了を伝える</button>
         </form></details>
         <details class="match-completion"><summary>今回は見送る</summary><form method="post" action="${action}/status" data-confirm-message="この問い合わせを見送りにして、相手に通知します。よろしいですか？">${fields}<input type="hidden" name="status" value="辞退"><p class="hint">この問い合わせを終了します。投稿の掲載は続きます。</p><button type="submit" class="secondary-button">見送りを伝える</button></form></details>`;
@@ -732,15 +775,17 @@
         <div class="inquiry-card-heading"><span class="inquiry-direction">${incoming ? '受信' : '送信'}</span><span class="inquiry-status${done ? ' is-finished' : received || !sent && incoming ? ' is-actionable' : ''}">${label}</span></div>
         <h4 class="inquiry-title">${escapeHtml(match.entry_title || '投稿への問い合わせ')}</h4>
         <div class="inquiry-meta"><span>${name}さん</span><span class="listing-date">${escapeHtml(formatDateJp(match.created_at))}</span></div>
-        ${match.message ? `<details class="inquiry-message"><summary>問い合わせメッセージ</summary><blockquote class="match-message">${escapeHtml(match.message)}</blockquote></details>` : ''}
+        ${notificationLabel ? `<p class="hint">問い合わせ受付済み。 ${notificationLabel}</p>` : ''}
+        ${match.message ? `<details class="inquiry-message"${done ? '' : ' open'}><summary>最初の問い合わせ</summary><blockquote class="match-message">${escapeHtml(match.message)}</blockquote></details>` : ''}
+        ${replies.length ? `<ol class="match-replies" aria-label="返信履歴">${replies.map(reply => `<li><span class="hint">${reply.sent ? '自分' : name} · ${escapeHtml(formatDateJp(reply.created_at))}</span><p class="match-message">${escapeHtml(reply.message)}</p></li>`).join('')}</ol>` : ''}
+        ${!done ? replyForm : ''}
         ${contact}
-        ${!done ? `<dl class="contact-progress" aria-label="連絡先の共有状況"><div><dt>自分の連絡先</dt><dd${sent ? ' class="is-shared"' : ''}>${sent ? '送信済み' : '未送信'}</dd></div><div><dt>相手の連絡先</dt><dd${received ? ' class="is-shared"' : ''}>${received ? '受信済み' : '未受信'}</dd></div></dl>
+        ${!done ? `<dl class="contact-progress" aria-label="連絡先の共有状況"><div><dt>自分の連絡先</dt><dd${sent ? ' class="is-shared"' : ''}>${sentLabel}</dd></div><div><dt>相手の連絡先</dt><dd${received ? ' class="is-shared"' : ''}>${receivedLabel}</dd></div></dl>
         ${!sent ? `<div class="inquiry-primary-action"><a class="button-link${received ? ' secondary' : ''}" href="${action}/share-contact">自分の連絡先を送る</a><span class="hint">送信前に内容を確認できます</span></div>` : ''}
-        <div class="inquiry-completion-actions">${completion}</div>` : ''}
+        <div class="inquiry-completion-actions">${completion}</div>` : `<p class="hint">相手の連絡先：${receivedLabel}</p>`}
+        <a class="hint" href="/help/inquiries?about=${encodeURIComponent(type)}:${encodeURIComponent(match.match_id)}">この問い合わせを運営に相談する</a>
       </article>`;
     };
-    const active = history.filter(match => !['成立', '辞退'].includes(match.status));
-    const finished = history.filter(match => ['成立', '辞退'].includes(match.status));
     container.innerHTML = `<h4 class="inquiry-group-title">進行中（${active.length}）</h4>${active.length ? active.map(render).join('') : '<p class="hint">進行中の問い合わせはありません。</p>'}
       ${finished.length ? `<h4 class="inquiry-group-title">完了・見送り（${finished.length}）</h4>${finished.map(render).join('')}` : ''}`;
   }
@@ -799,6 +844,8 @@
     const status = document.getElementById('notification-readiness-status');
     const guidance = document.getElementById('notification-readiness-guidance');
     const button = document.getElementById('notification-enable-button');
+    const official = document.getElementById('notification-official-link');
+    if (official) official.hidden = friendFlag === true;
     if (friendFlag === true) {
       status.className = 'readiness-item is-ready';
       status.textContent = '✓ LINE通知　受取可能';
@@ -811,8 +858,9 @@
     status.textContent = friendFlag === false
       ? '! LINE通知　受け取れません'
       : `LINE通知　${message || '確認中'}`;
-    guidance.hidden = friendFlag !== false;
-    button.hidden = friendFlag !== false;
+    const canRetry = friendFlag === false || Boolean(message);
+    guidance.hidden = !canRetry;
+    button.hidden = !canRetry;
 
     const notificationRequired = (
       new URLSearchParams(window.location.search).get('notification_required') === '1'
@@ -960,11 +1008,6 @@
     setSubmitEnabled(false);
   }
 
-  function showRegistrationPrompt() {
-    selectPageTab('profile');
-    document.getElementById('profile-note').textContent = 'まずは名前・活動場所・材を運ぶ方法を入力し、「登録する」を押してください。';
-  }
-
   async function loadMeActivity(userId, forceRefresh, background = false) {
     if (checkingActivity) return;
     checkingActivity = true;
@@ -1014,7 +1057,14 @@
       lastActivity = nextActivity;
       activityCheckedAt = Date.now();
       window.PageCache?.write('me', {});
-      const pending = (body.matching_history || []).filter(match => !['成立', '辞退'].includes(match.status) && !(match.provider_user_id === userId ? match.provider_contact_share_status === 'shared' : match.requester_contact_share_status === 'shared') && (match.match_type === 'request' ? match.requester_user_id === userId : match.provider_user_id === userId)).length;
+      const pending = (body.matching_history || []).filter(match => {
+        if (['成立', '辞退'].includes(match.status)) return false;
+        const lastReply = match.replies?.at(-1);
+        if (lastReply) return !lastReply.sent;
+        const incoming = match.match_type === 'request' ? match.requester_user_id === userId : match.provider_user_id === userId;
+        const ownShare = match.provider_user_id === userId ? match.provider_contact_share_status : match.requester_contact_share_status;
+        return incoming && ownShare !== 'shared';
+      }).length;
       document.getElementById('pending-match-count').textContent = pending ? ` (${pending})` : '';
       const linkedMatch = new URLSearchParams(window.location.search).get('match');
       if (linkedMatch && !userSelectedTab && !background) {
@@ -1081,6 +1131,9 @@
 
     setSubmitEnabled(true);
     hasRegisteredProfile = body.exists === true;
+    const readiness = document.getElementById('profile-readiness');
+    readiness.textContent = hasRegisteredProfile ? '✓ 投稿用プロフィール　登録済み' : '投稿用プロフィール　未登録';
+    readiness.className = `readiness-item ${hasRegisteredProfile ? 'is-ready' : 'is-checking'}`;
     if (body.exists) {
       window.cacheUserRegistration?.(userId);
       document.getElementById('form-title').textContent = 'プロフィール';
@@ -1099,10 +1152,10 @@
       renderMatchingHistory([]);
       document.getElementById('form-title').textContent = 'ユーザー情報（新規登録）';
       document.getElementById('submit-button').textContent = '登録する';
-      setTimeout(showRegistrationPrompt, 0);
+      document.getElementById('profile-note').textContent = '投稿するには、名前・活動エリア・運搬方法を入力して登録してください。';
     }
     if (!userSelectedTab) {
-      selectPageTab(hasRegisteredProfile ? (requestedTab || 'matches') : 'profile');
+      selectPageTab(requestedTab || (pageParams.get('match') || hasRegisteredProfile ? 'matches' : 'profile'));
     }
     document.getElementById('profile-actions').hidden = false;
     setPageStatus();
@@ -1329,6 +1382,11 @@
       window.clearCachedUserRegistration?.(document.getElementById('line_user_id').value);
     });
     document.getElementById('notification-enable-button').addEventListener('click', requestNotificationAccess);
+    document.querySelectorAll('[data-transport]').forEach(button => button.addEventListener('click', () => {
+      const field = document.getElementById('transport_info');
+      field.value = button.dataset.transport;
+      field.dispatchEvent(new Event('input', {bubbles: true}));
+    }));
     window.addEventListener('focus', () => {
       if (currentAuthMode === 'line' && liffInitialized) {
         syncFriendshipStatus();

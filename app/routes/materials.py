@@ -29,7 +29,7 @@ from app.services.db_service import (
     get_material_by_id,
     get_demolition_properties,
     get_demolition_property_by_id,
-    has_recent_matching_request,
+    get_open_match_id,
     renew_material,
     append_matching_history,
     delete_material,
@@ -39,7 +39,7 @@ from app.services.db_service import (
 from app.services.line_service import send_line_message
 from app.services.notification_service import deliver_notification
 from app.services.liff_service import liff_url_for
-from app.services.line_auth_service import LineAuthError, require_verified_line_user_id
+from app.services.line_auth_service import LineAuthError, require_verified_line_user_id, session_identity_is_fresh
 from app.services.user_cache_service import get_user_profile_snapshot
 from app.validation import first_overlong_field
 from app.services.location_service import public_post
@@ -59,6 +59,33 @@ def _listing_return_args():
 
 def _return_to_listing():
     return redirect(url_for("materials.list_materials", **_listing_return_args()))
+
+
+def _inquiry_detail_url(kind, entry_id):
+    if kind == "viewing":
+        return url_for("materials.demolition_detail", property_id=entry_id, **_listing_return_args())
+    return url_for("materials.detail", material_id=entry_id, **_listing_return_args())
+
+
+def _existing_inquiry(match_type, entry_id, user_id):
+    match_id = get_open_match_id(match_type, entry_id, user_id)
+    if match_id:
+        flash("この投稿への問い合わせは受付済みです。こちらでやり取りを続けられます。")
+        return redirect(url_for("users.me", tab="matches", match=match_id, refresh="1"))
+    return None
+
+
+def _inquiry_context(match_type, entry_id, owner_id):
+    user_id = session.get("line_user_id", "")
+    if not user_id or not session_identity_is_fresh():
+        return {}
+    if user_id == owner_id:
+        return {"own_post": True}
+    return {
+        "existing_match": get_open_match_id(match_type, entry_id, user_id),
+        "notification_setup": not can_receive_line_notifications(user_id),
+        "resume": f"{'viewing' if match_type == 'viewing' else 'material'}:{entry_id}",
+    }
 
 
 @materials_bp.route("/report/<kind>/<entry_id>", methods=["POST"])
@@ -555,18 +582,18 @@ def _resolve_line_user_id(form):
     return ""
 
 
-def _redirect_unavailable_notifications_to_user_page(line_user_id):
+def _redirect_unavailable_notifications_to_user_page(line_user_id, kind, entry_id):
     if can_receive_line_notifications(line_user_id):
         return None
 
     flash(
-        "「欲しい」「見学したい」を送るには、LINE通知を受け取れる状態にしてください。"
-        "公式アカウントを友だち追加した状態でユーザー情報ページを開き直してください。"
+        "LINE通知を受け取れるようにしてから、投稿に戻って送信してください。"
     )
     return redirect(
         url_for(
             "users.me",
             notification_required="1",
+            resume=f"{kind}:{entry_id}",
             _anchor="notification-readiness",
         )
     )
@@ -957,7 +984,11 @@ def detail(material_id):
     if not material or material.get("effective_status") == "deleted":
         return "指定された材が見つかりません。", 404
     material["image_urls"] = _collect_image_urls(material, "image_url", "image_urls")
-    return render_template("materials/detail.html", material=public_post(material))
+    match_type = "request" if material.get("post_type") == POST_TYPE_REQUEST else "material"
+    context = _inquiry_context(match_type, material_id, material.get("line_user_id"))
+    return render_template("materials/detail.html", material=public_post(material), **context), {
+        "Cache-Control": "private, no-store",
+    }
 
 
 @materials_bp.route("/demolitions/<property_id>", methods=["GET"])
@@ -970,7 +1001,10 @@ def demolition_detail(property_id):
         "building_photo_url",
         "building_photo_urls",
     )
-    return render_template("materials/demolition_detail.html", property_record=public_post(property_record))
+    context = _inquiry_context("viewing", property_id, property_record.get("line_user_id"))
+    return render_template("materials/demolition_detail.html", property_record=public_post(property_record), **context), {
+        "Cache-Control": "private, no-store",
+    }
 
 
 @materials_bp.route("/demolitions/<property_id>/edit", methods=["GET"])
@@ -1264,24 +1298,22 @@ def interest():
         requester_line_user_id = require_verified_line_user_id(requester_line_user_id)
     except LineAuthError:
         flash("LINEでの本人確認ができませんでした。LINEから画面を開き直してください。")
-        return _return_to_listing()
-
-    notification_setup_redirect = (
-        _redirect_unavailable_notifications_to_user_page(
-            requester_line_user_id
-        )
-    )
-    if notification_setup_redirect:
-        return notification_setup_redirect
+        return redirect(_inquiry_detail_url("material", material_id or "unknown"))
 
     message = request.form.get("message", "")
     if len(message) > 1000:
         flash("メッセージは1000文字以内で入力してください。")
-        return _return_to_listing()
+        return redirect(_inquiry_detail_url("material", material_id or "unknown"))
 
     material = get_material_by_id(material_id)
     if not material:
         return "指定された材が見つかりません。", 404
+    post_type = material.get("post_type", POST_TYPE_OFFER)
+    match_type = "request" if post_type == POST_TYPE_REQUEST else "material"
+    existing = _existing_inquiry(match_type, material_id, requester_line_user_id)
+    if existing:
+        session["completed_draft"] = {"kind": f"material:{material_id}", "owner": requester_line_user_id}
+        return existing
     if material.get("effective_status") != POST_STATUS_ACTIVE:
         flash("この投稿は受付を終了しています。")
         return _return_to_listing()
@@ -1290,11 +1322,11 @@ def interest():
         flash("自分が登録した投稿には問い合わせできません。")
         return _return_to_listing()
 
-    post_type = material.get("post_type", POST_TYPE_OFFER)
-    match_type = "request" if post_type == POST_TYPE_REQUEST else "material"
-    if has_recent_matching_request(match_type, material_id, requester_line_user_id):
-        flash("同じ問い合わせを送信済みです。少し時間をおいてください。")
-        return _return_to_listing()
+    notification_setup_redirect = _redirect_unavailable_notifications_to_user_page(
+        requester_line_user_id, "material", material_id,
+    )
+    if notification_setup_redirect:
+        return notification_setup_redirect
 
     if post_type == POST_TYPE_REQUEST:
         provider_user_id = requester_line_user_id
@@ -1319,11 +1351,16 @@ def interest():
     )
 
     if not match_id:
-        flash("送信済み、または受付を終了した投稿です。")
+        existing = _existing_inquiry(match_type, material_id, requester_line_user_id)
+        if existing:
+            session["completed_draft"] = {"kind": f"material:{material_id}", "owner": requester_line_user_id}
+            return existing
+        flash("この投稿は受付を終了しています。")
         return _return_to_listing()
 
     notification_sent = deliver_notification(match_id, sender=send_line_message)
     session["inquiry_result"] = {"match_id": match_id, "notification_sent": notification_sent}
+    session["completed_draft"] = {"kind": f"material:{material_id}", "owner": requester_line_user_id}
 
     if notification_sent:
         flash("問い合わせを送信しました。")
@@ -1346,19 +1383,15 @@ def visit_interest():
         requester_line_user_id = require_verified_line_user_id(requester_line_user_id)
     except LineAuthError:
         flash("LINEでの本人確認ができませんでした。LINEから画面を開き直してください。")
-        return _return_to_listing()
-
-    notification_setup_redirect = (
-        _redirect_unavailable_notifications_to_user_page(
-            requester_line_user_id
-        )
-    )
-    if notification_setup_redirect:
-        return notification_setup_redirect
+        return redirect(_inquiry_detail_url("viewing", property_id or "unknown"))
 
     property_record = get_demolition_property_by_id(property_id)
     if not property_record or property_record.get("status") == DELETED_STATUS:
         return "指定された解体物件が見つかりません。", 404
+    existing = _existing_inquiry("viewing", property_id, requester_line_user_id)
+    if existing:
+        session["completed_draft"] = {"kind": f"viewing:{property_id}", "owner": requester_line_user_id}
+        return existing
     if property_record.get("status") != DEMOLITION_ACTIVE_STATUS:
         flash("この物件は受付を終了しています。")
         return _return_to_listing()
@@ -1366,9 +1399,22 @@ def visit_interest():
     if property_record.get("line_user_id") == requester_line_user_id:
         flash("自分が登録した物件には見学希望を送れません。")
         return _return_to_listing()
-    if has_recent_matching_request("viewing", property_id, requester_line_user_id):
-        flash("同じ見学希望を送信済みです。少し時間をおいてください。")
-        return _return_to_listing()
+    notification_setup_redirect = _redirect_unavailable_notifications_to_user_page(
+        requester_line_user_id, "viewing", property_id,
+    )
+    if notification_setup_redirect:
+        return notification_setup_redirect
+
+    visit_time = request.form.get("visit_time", "").strip()
+    message = request.form.get("message", "").strip()
+    if len(visit_time) > 150 or len(message) > 800:
+        flash("候補日時は150文字以内、補足は800文字以内で入力してください。")
+        return redirect(_inquiry_detail_url("viewing", property_id))
+    visit_message = "\n".join(filter(None, [
+        f"解体物件「{property_record.get('property_name', '')}」の見学希望",
+        f"候補日時：{visit_time}" if visit_time else "",
+        message,
+    ]))
 
     match_id = append_matching_history(
         {
@@ -1376,7 +1422,7 @@ def visit_interest():
             "provider_user_id": property_record.get("line_user_id", ""),
             "requester_user_id": requester_line_user_id,
             "action": "見学したい",
-            "message": f"解体物件「{property_record.get('property_name', '')}」の見学希望",
+            "message": visit_message,
             "status": "未対応",
         },
         match_type="viewing",
@@ -1384,11 +1430,16 @@ def visit_interest():
     )
 
     if not match_id:
-        flash("送信済み、または受付を終了した物件です。")
+        existing = _existing_inquiry("viewing", property_id, requester_line_user_id)
+        if existing:
+            session["completed_draft"] = {"kind": f"viewing:{property_id}", "owner": requester_line_user_id}
+            return existing
+        flash("この物件は受付を終了しています。")
         return _return_to_listing()
 
     notification_sent = deliver_notification(match_id, sender=send_line_message)
     session["inquiry_result"] = {"match_id": match_id, "notification_sent": notification_sent}
+    session["completed_draft"] = {"kind": f"viewing:{property_id}", "owner": requester_line_user_id}
 
     if notification_sent:
         flash("見学希望を送信しました。")

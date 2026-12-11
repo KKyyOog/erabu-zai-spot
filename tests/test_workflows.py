@@ -174,6 +174,7 @@ class WorkflowTestCase(unittest.TestCase):
                 "notification_outbox",
                 "support_inquiries",
                 "line_friendships",
+                "match_replies",
                 "line_notification_link_codes",
                 "line_notification_links",
             },
@@ -473,16 +474,17 @@ class WorkflowTestCase(unittest.TestCase):
 
         self.assertEqual(material_response.status_code, 302)
         self.assertIn(
-            "/users/me?notification_required=1#notification-readiness",
+            f"/users/me?notification_required=1&resume=material:{material_id}#notification-readiness",
             material_response.headers["Location"],
         )
         self.assertEqual(viewing_response.status_code, 200)
         page = viewing_response.get_data(as_text=True)
         self.assertIn(
-            "LINE通知を受け取れる状態にしてください。",
+            "LINE通知を受け取れるようにしてから、投稿に戻って送信してください。",
             page,
         )
         self.assertIn('id="notification-readiness"', page)
+        self.assertIn(f'href="/materials/demolitions/{property_id}#post-inquiry"', page)
         send.assert_not_called()
         with self.app.app_context():
             history = db_service.get_matching_history_by_user(guest_user_id)
@@ -555,7 +557,7 @@ class WorkflowTestCase(unittest.TestCase):
             },
         )
         self.assertIn(
-            "/users/me?notification_required=1#notification-readiness",
+            f"/users/me?notification_required=1&resume=material:{material_id}#notification-readiness",
             blocked.headers["Location"],
         )
 

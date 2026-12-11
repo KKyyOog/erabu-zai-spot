@@ -13,7 +13,7 @@ from app.services import db_service as db
 from scripts.migrate_posts_v2 import database_url
 
 
-def restrict_contact_tables(conn, app_role):
+def restrict_contact_tables(conn, app_role, tables=None):
     if conn.dialect.name != "postgresql":
         raise ValueError("Database grants require PostgreSQL")
     public_roles = ("anon", "authenticated", "service_role")
@@ -26,8 +26,10 @@ def restrict_contact_tables(conn, app_role):
     schema = quote(conn.execute(text("SELECT current_schema()")).scalar_one())
     app_role_sql = quote(app_role)
     public_grantees = ", ".join(["PUBLIC", *(quote(role) for role in public_roles if role in roles)])
-    for table in (db.users, db.matching_history, db.contact_cards, db.contact_share_logs,
-                  db.notification_outbox, db.support_inquiries):
+    if tables is None:
+        tables = (db.users, db.matching_history, db.contact_cards, db.contact_share_logs,
+                  db.notification_outbox, db.support_inquiries, db.match_replies)
+    for table in tables:
         table_sql = f"{schema}.{quote(table.name)}"
         conn.execute(text(f"REVOKE ALL ON TABLE {table_sql} FROM {public_grantees}"))
         conn.execute(text(f"ALTER TABLE {table_sql} ENABLE ROW LEVEL SECURITY"))
@@ -46,6 +48,7 @@ def migrate(engine, app_role=None):
         ))
         if app_role:
             db.support_inquiries.create(conn, checkfirst=True)
+            db.create_match_replies_table(conn)
             restrict_contact_tables(conn, app_role)
     return result.rowcount
 

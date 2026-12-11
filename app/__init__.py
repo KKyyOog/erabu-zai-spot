@@ -16,7 +16,7 @@ from app.routes.users import me, users_bp
 from app.routes.link import link_bp
 from app.routes.callback import callback_bp
 from app.routes.admin import admin_bp
-from app.routes.support import signed_in_support_user, support_admin_id, support_bp
+from app.routes.support import signed_in_support_user, support_admin_id, support_bp, support_match_context
 from app.config import Config
 from app.services.db_service import init_database, _normalize_database_url
 from app.services.image_service import image_delivery_url
@@ -250,6 +250,7 @@ def create_app():
             "users.share_contact": (20, 3600),
             "users.delete_contact": (20, 3600),
             "users.update_match_status": (60, 3600),
+            "users.reply_to_match": (30, 3600),
             "support.submit": (10, 3600),
             "materials.submit": (20, 3600),
             "materials.submit_request": (20, 3600),
@@ -334,9 +335,11 @@ def create_app():
 
     @app.route("/help")
     def help_page():
+        support_user = signed_in_support_user()
         return render_template(
             "help.html", support_url=build_line_official_account_message_url(""),
-            support_enabled=bool(support_admin_id()), support_signed_in=bool(signed_in_support_user()),
+            support_enabled=bool(support_admin_id()), support_signed_in=bool(support_user),
+            match_context=support_match_context(request.args.get("about", ""), support_user),
         ), {"Cache-Control": "no-store"}
 
     @app.route("/about")

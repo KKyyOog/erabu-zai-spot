@@ -29,6 +29,7 @@ from sqlalchemy import (
     or_,
     select,
     true,
+    text,
     update,
 )
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -200,6 +201,31 @@ matching_history = Table(
     Column("updated_at", String(32), nullable=False, default=""),
 )
 
+match_replies = Table(
+    "match_replies", metadata,
+    Column("reply_id", String(32), primary_key=True),
+    Column("match_id", String(64), index=True, nullable=False),
+    Column("sender_id", String(255), nullable=False),
+    Column("message", Text, nullable=False),
+    Column("created_at", String(32), nullable=False),
+)
+
+# Deployments that create tables at startup also protect the new private data.
+event.listen(match_replies, "after_create", DDL("""
+    DO $privacy$
+    DECLARE public_role text;
+    BEGIN
+        ALTER TABLE %(fullname)s ENABLE ROW LEVEL SECURITY;
+        REVOKE ALL ON TABLE %(fullname)s FROM PUBLIC;
+        FOR public_role IN SELECT rolname FROM pg_roles
+            WHERE rolname IN ('anon', 'authenticated', 'service_role')
+        LOOP
+            EXECUTE 'REVOKE ALL ON TABLE %(fullname)s FROM ' || quote_ident(public_role);
+        END LOOP;
+    END;
+    $privacy$;
+""").execute_if(dialect="postgresql"))
+
 contact_cards = Table(
     "contact_cards",
     metadata,
@@ -327,7 +353,7 @@ def init_database(app):
     app.extensions["database_engine"] = engine
 
     if app.config.get("AUTO_CREATE_TABLES", True):
-        metadata.create_all(engine)
+        metadata.create_all(engine, tables=[table for table in metadata.sorted_tables if table is not match_replies])
     else:
         metadata.create_all(
             engine,
@@ -344,6 +370,14 @@ def init_database(app):
             ],
             checkfirst=True,
         )
+    with engine.begin() as conn:
+        create_match_replies_table(conn)
+
+
+def create_match_replies_table(conn):
+    if conn.dialect.name == "postgresql":
+        conn.execute(text("SELECT pg_advisory_xact_lock(1430739105)"))
+    match_replies.create(conn, checkfirst=True)
 
 
 def _engine():
@@ -723,6 +757,7 @@ def migrate_guest_identity(guest_user_id, line_user_id):
             (demolition_properties, demolition_properties.c.line_user_id),
             (matching_history, matching_history.c.provider_user_id),
             (matching_history, matching_history.c.requester_user_id),
+            (match_replies, match_replies.c.sender_id),
             (contact_share_logs, contact_share_logs.c.from_user_id),
             (contact_share_logs, contact_share_logs.c.to_user_id),
         )
@@ -1084,7 +1119,7 @@ def append_matching_history(data, match_type="material", prevent_duplicate=False
                 matching_history.c[key] == parent_id,
                 matching_history.c.provider_user_id == values["provider_user_id"],
                 matching_history.c.requester_user_id == values["requester_user_id"],
-                matching_history.c.created_at >= (datetime.now() - timedelta(seconds=30)).strftime("%Y-%m-%d %H:%M:%S"),
+                matching_history.c.status.not_in(("成立", "辞退")),
             ).limit(1)).first()
             if duplicate:
                 return None
@@ -1121,29 +1156,48 @@ def legacy_match_notification():
     )
 
 
-def has_recent_matching_request(match_type, entry_id, requester_user_id, seconds=30):
-    if match_type not in ("material", "request", "viewing") or not entry_id or not requester_user_id:
-        return False
-
-    entry_column = (
-        matching_history.c.property_id
-        if match_type == "viewing"
-        else matching_history.c.material_id
-    )
-    actor_column = (
-        matching_history.c.provider_user_id
-        if match_type == "request"
-        else matching_history.c.requester_user_id
-    )
-    cutoff = (datetime.now() - timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M:%S")
-    stmt = select(matching_history.c.match_id).where(
-        matching_history.c.match_type == match_type,
-        entry_column == entry_id,
-        actor_column == requester_user_id,
-        matching_history.c.created_at >= cutoff,
-    ).limit(1)
+def get_open_match_id(match_type, entry_id, user_id):
+    entry_column = matching_history.c.property_id if match_type == "viewing" else matching_history.c.material_id
+    sender_column = matching_history.c.provider_user_id if match_type == "request" else matching_history.c.requester_user_id
     with _engine().connect() as conn:
-        return conn.execute(stmt).first() is not None
+        return conn.execute(select(matching_history.c.match_id).where(
+            matching_history.c.match_type == match_type,
+            entry_column == entry_id,
+            sender_column == user_id,
+            matching_history.c.status.not_in(("成立", "辞退")),
+        ).order_by(matching_history.c.created_at.desc()).limit(1)).scalar()
+
+
+def record_match_reply(match_type, match_id, user_id, reply_id, message):
+    with _engine().begin() as conn:
+        target = matching_history.c.match_id == match_id
+        if conn.dialect.name == "sqlite":
+            conn.execute(update(matching_history).where(target).values(status=matching_history.c.status))
+        match = conn.execute(select(matching_history).where(
+            target, matching_history.c.match_type == match_type,
+            or_(matching_history.c.provider_user_id == user_id,
+                matching_history.c.requester_user_id == user_id),
+        ).with_for_update()).mappings().first()
+        if not match:
+            return "missing"
+        existing = conn.execute(select(match_replies.c.match_id, match_replies.c.sender_id).where(
+            match_replies.c.reply_id == reply_id,
+        )).first()
+        if existing:
+            return "duplicate" if tuple(existing) == (match_id, user_id) else "invalid"
+        if match["status"] in ("成立", "辞退"):
+            return "closed"
+        now = datetime.now().isoformat(sep=" ", timespec="microseconds")
+        insert = pg_insert if conn.dialect.name == "postgresql" else sqlite_insert
+        result = conn.execute(insert(match_replies).values(
+            reply_id=reply_id, match_id=match_id, sender_id=user_id, message=message, created_at=now,
+        ).on_conflict_do_nothing(index_elements=[match_replies.c.reply_id]))
+        if not result.rowcount:
+            return "invalid"
+        conn.execute(update(matching_history).where(target).values(status="連絡・調整中", updated_at=now))
+        recipient = match["requester_user_id"] if match["provider_user_id"] == user_id else match["provider_user_id"]
+        enqueue_notification(conn, reply_id, recipient, match_id)
+        return "saved"
 
 
 def upsert_matching_history_record(record, match_type="material"):
@@ -1163,7 +1217,8 @@ def upsert_matching_history_record(record, match_type="material"):
 
 def get_matching_history_by_user(line_user_id):
     stmt = (
-        select(matching_history)
+        select(matching_history, notification_outbox.c.status.label("initial_notification_state"))
+        .outerjoin(notification_outbox, notification_outbox.c.notification_id == matching_history.c.match_id)
         .where(
             or_(
                 matching_history.c.provider_user_id == line_user_id,
@@ -1175,6 +1230,7 @@ def get_matching_history_by_user(line_user_id):
     history = _select_many(stmt)
     if not history:
         return []
+    match_ids = [record["match_id"] for record in history]
     material_ids = {r["material_id"] for r in history if r.get("match_type") != "viewing"}
     property_ids = {r["property_id"] for r in history if r.get("match_type") == "viewing"}
     entries = {}
@@ -1203,17 +1259,39 @@ def get_matching_history_by_user(line_user_id):
             key: share.get("shared_" + key, "")
             for key in ("display_name", "contact_method", "contact_value", "available_time", "message")
         })
+    replies = {}
+    for reply in _select_many(select(match_replies).where(
+        match_replies.c.match_id.in_(match_ids),
+    ).order_by(match_replies.c.created_at, match_replies.c.reply_id)):
+        replies.setdefault(reply["match_id"], []).append({
+            "sent": reply["sender_id"] == line_user_id,
+            "message": reply["message"],
+            "created_at": reply["created_at"],
+        })
     for record in history:
         _decorate_match_record(record, entries)
         is_provider = record["provider_user_id"] == line_user_id
         other_id = record["requester_user_id"] if is_provider else record["provider_user_id"]
         role = "provider" if is_provider else "requester"
         sent_at = record.get(f"{role}_contact_shared_at")
+        other_role = "requester" if is_provider else "provider"
         if sent_at and sent_at < cutoff and record[f"{role}_contact_share_status"] == "shared":
-            record[f"{role}_contact_share_status"] = "not_requested"
+            record[f"{role}_contact_share_status"] = "expired"
         other = other_users.get(other_id, {})
         record["other_display_name"] = other.get("business_name") or other.get("display_name") or "相手"
         record["received_contact"] = cards.get((record["match_type"], record["match_id"], other_id))
+        other_status = record.get(f"{other_role}_contact_share_status")
+        other_sent_at = record.get(f"{other_role}_contact_shared_at")
+        record["received_contact_state"] = (
+            "shared" if record["received_contact"] else
+            "expired" if other_status == "shared" and other_sent_at and other_sent_at < cutoff else
+            "revoked" if other_status == "revoked" else "not_requested"
+        )
+        record["replies"] = replies.get(record["match_id"], [])
+        is_sender = is_provider if record["match_type"] == "request" else not is_provider
+        state = record.pop("initial_notification_state")
+        if is_sender:
+            record["inquiry_notification_state"] = state
     return history
 
 
@@ -1435,7 +1513,7 @@ def delete_user_contact(line_user_id):
             conn.execute(update(matching_history).where(
                 matching_history.c[f"{role}_user_id"] == line_user_id,
                 matching_history.c[f"{role}_contact_share_status"] == "shared",
-            ).values(**{f"{role}_contact_share_status": "not_requested", f"{role}_contact_shared_at": ""}))
+            ).values(**{f"{role}_contact_share_status": "revoked", f"{role}_contact_shared_at": ""}))
 
 
 def upsert_contact_card_record(record):
@@ -1500,6 +1578,14 @@ def record_contact_share(match_id, match_type, from_user_id, expected_version=No
             return None, "contact_card_changed"
         if str(card.get("is_active", "TRUE")).upper() in ("FALSE", "0", "NO", "OFF"):
             return None, "contact_card_inactive"
+        latest = conn.execute(select(matching_history.c.status, matching_history.c.provider_user_id,
+            matching_history.c.requester_user_id).where(
+            matching_history.c.match_id == match_id, matching_history.c.match_type == match_type,
+        ).with_for_update()).first()
+        if not latest or latest.status in ("成立", "辞退"):
+            return None, "match_closed"
+        if (latest.provider_user_id, latest.requester_user_id) != (match["provider_user_id"], match["requester_user_id"]):
+            return None, "not_match_member"
 
         shared_at = datetime.now().isoformat(sep=" ", timespec="microseconds")
         share_data = {

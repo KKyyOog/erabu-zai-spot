@@ -95,7 +95,7 @@
                 </dl>
 
                 {% if item.effective_status == 'active' %}
-                  <form class="listing-detail__actions" method="post" action="{{ url_for('materials.interest') }}">
+                  <form class="listing-detail__actions" method="post" action="{{ url_for('materials.interest') }}" data-draft-kind="material:{{ item.id }}" data-draft-restore="auto">
                     <input type="hidden" name="material_id" value="{{ item.id }}">
                     <input type="hidden" name="line_user_id">
                     <input type="hidden" name="return_page" value="{{ page }}">
@@ -103,10 +103,10 @@
                   <input type="hidden" name="return_q" value="{{ query }}">
                   <input type="hidden" name="return_type" value="{{ display_filter }}">
                     <input type="hidden" name="return_material_type" value="{{ material_type_filter }}">
-                    <label for="message-{{ loop.index }}">問い合わせメッセージ（任意）</label>
+                    <label for="message-{{ loop.index }}">投稿者へのメッセージ（任意）</label>
                     <textarea id="message-{{ loop.index }}" name="message" maxlength="1000" rows="3" placeholder="{{ '提供できそうな材があります。' if item.post_type == 'request' else '受け渡し方法について相談したいです。' }}"></textarea>
-                    <p class="hint">送信後は、マイページの「問い合わせ」で確認できます。</p>
-                    <button type="submit">{{ '提供できます・問い合わせる' if item.post_type == 'request' else 'この材について問い合わせる' }}</button>
+                    <p class="hint">送信にはLINE本人確認と公式アカウントの友だち追加が必要です。</p>
+                    <button type="submit">{{ '投稿者に提供を申し出る' if item.post_type == 'request' else '投稿者に問い合わせる' }}</button>
                   </form>
                 {% endif %}
               </div>
@@ -162,7 +162,7 @@
                   {% if item.condition_evaluation %}<div><dt>状態評価</dt><dd>{{ item.condition_evaluation }}</dd></div>{% endif %}
                   {% if item.notes %}<div><dt>備考</dt><dd>{{ item.notes }}</dd></div>{% endif %}
                 </dl>
-                <form class="listing-detail__actions" method="post" action="{{ url_for('materials.visit_interest') }}">
+                <form class="listing-detail__actions" method="post" action="{{ url_for('materials.visit_interest') }}" data-draft-kind="viewing:{{ item.id }}" data-draft-restore="auto">
                   <input type="hidden" name="property_id" value="{{ item.id }}">
                   <input type="hidden" name="line_user_id">
                   <input type="hidden" name="return_page" value="{{ page }}">
@@ -170,8 +170,12 @@
                   <input type="hidden" name="return_q" value="{{ query }}">
                   <input type="hidden" name="return_type" value="{{ display_filter }}">
                   <input type="hidden" name="return_material_type" value="{{ material_type_filter }}">
-                  <p class="hint">見学日時は、申し込み後に相手と相談して決めます。</p>
-                  <button type="submit">見学を申し込む</button>
+                  <label for="visit-time-{{ item.id }}">候補日時（任意）</label>
+                  <input id="visit-time-{{ item.id }}" name="visit_time" maxlength="150" placeholder="例：土曜の午前">
+                  <label for="visit-message-{{ item.id }}">投稿者への補足（任意）</label>
+                  <textarea id="visit-message-{{ item.id }}" name="message" rows="2" maxlength="800"></textarea>
+                  <p class="hint">送信にはLINE本人確認と公式アカウントの友だち追加が必要です。見学の日時は投稿者と相談して決めます。</p>
+                  <button type="submit">投稿者に見学希望を送る</button>
                 </form>
               </div>
             </div>

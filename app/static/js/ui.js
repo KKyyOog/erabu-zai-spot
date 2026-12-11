@@ -89,9 +89,10 @@
 
   function attachDraft(form) {
     const owner = form.querySelector('[name=line_user_id]')?.value;
-    if (form.dataset.draftReady || !owner || form.hidden) return;
+    if (form.dataset.draftReady || !owner || form.hidden || form.closest?.('[hidden], dialog:not([open])')) return;
     form.dataset.draftReady = 'true';
     const key = draftKey(form.dataset.draftKind, owner);
+    const restoreAutomatically = form.dataset.draftRestore === 'auto';
     const note = document.createElement('aside');
     note.className = 'draft-note';
     note.setAttribute('aria-live', 'polite');
@@ -106,7 +107,9 @@
         const values = draftFields(form).map(field => ({name: fieldKey(field), value: field.value, checked: field.checked}));
         const submissionKey = form.querySelector('[name=submission_key]')?.value;
         sessionStorage.setItem(key, JSON.stringify({savedAt: Date.now(), values, submissionKey}));
-        text.textContent = '入力途中の内容を保存しました（未公開）。画面を閉じると写真は選び直しになります。';
+        text.textContent = restoreAutomatically
+          ? '入力途中の内容を、このタブに一時保存しました。'
+          : '入力途中の内容を保存しました（未公開）。画面を閉じると写真は選び直しになります。';
       } catch (_) {
         text.textContent = 'このブラウザーでは下書きを保存できません。入力中は画面を閉じないでください。';
       }
@@ -123,7 +126,7 @@
         discard.type = 'button';
         discard.textContent = '下書きを削除';
         discard.className = 'secondary-button';
-        restore.addEventListener('click', () => {
+        const restoreDraft = () => {
           const submission = form.querySelector('[name=submission_key]');
           if (submission && /^[0-9a-f]{32}$/.test(saved.submissionKey || '')) {
             submission.value = saved.submissionKey;
@@ -140,17 +143,25 @@
           fields.forEach(field => field.dispatchEvent(new Event('change', {bubbles: true})));
           fields.forEach(field => field.dispatchEvent(new Event('input', {bubbles: true})));
           restore.remove(); discard.remove(); save();
-        });
+          if (restoreAutomatically) {
+            text.textContent = '前の画面で入力した内容を復元しました。';
+            const disclosure = form.closest('details');
+            if (disclosure) disclosure.open = true;
+          }
+        };
+        restore.addEventListener('click', restoreDraft);
         discard.addEventListener('click', () => {
           try { sessionStorage.removeItem(key); } catch (_) {}
           restore.remove(); discard.remove();
           text.textContent = '下書きを削除しました。新しく入力できます。';
         });
         note.append(restore, discard);
+        if (restoreAutomatically) restoreDraft();
       }
     } catch (_) { /* Ignore invalid saved drafts. */ }
     form.addEventListener('input', save);
     form.addEventListener('change', save);
+    if (restoreAutomatically) form.addEventListener('submit', save);
   }
 
   function enhance() {
@@ -163,9 +174,10 @@
     if (scheduled) return;
     scheduled = true;
     queueMicrotask(() => { scheduled = false; enhance(); });
-  }).observe(document.querySelector('main'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden']});
+  }).observe(document.querySelector('main'), {childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'open']});
   window.addEventListener('user-registration-confirmed', enhance);
   window.addEventListener('line-authenticated', enhance);
+  window.addEventListener('line-auth-controls-ready', enhance);
   document.addEventListener('input', event => {
     const form = event.target.closest('form[data-unsaved], form.material-edit-form');
     if (form) dirtyForms.add(form);
@@ -177,7 +189,7 @@
     if (!link || !dirtyForms.size || link.target === '_blank' || event.ctrlKey || event.metaKey) return;
     const target = new URL(link.href, location.href);
     if (target.pathname === location.pathname && target.search === location.search && target.hash) return;
-    if (!window.confirm('未保存の入力があります。投稿の写真やプロフィールの変更は保持されません。ページを移動しますか？')) {
+    if (!window.confirm('入力途中の内容があります。写真など、一部の内容は入力し直す必要があります。ページを移動しますか？')) {
       event.preventDefault();
       window.hidePageTransitionSkeleton?.();
     } else leaving = true;

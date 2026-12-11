@@ -2,20 +2,20 @@
 {% block content %}
 {% include '_usage_guide.html' %}
 <section class="card support-contact" aria-labelledby="support-title">
-  <h2 id="support-title">お問い合わせ</h2>
+  <h2 id="support-title">運営へのお問い合わせ</h2>
   {% if support_enabled %}
     {% if support_signed_in %}
       {% include 'support/_form.html' %}
       <p><a href="{{ url_for('support.index') }}">受付履歴・返信を確認する</a></p>
     {% else %}
       <p>利用方法やお困りのことを運営に問い合わせできます。</p>
-      <a href="{{ liff_url_for('support.index') }}" class="button-link">LINEでログインして問い合わせる</a>
+      <a href="{{ liff_url_for('support.index') }}" class="button-link">LINEでログインして運営に相談する</a>
     {% endif %}
     {% if support_url %}<p><a href="{{ support_url }}">公式LINEのトークを開く</a></p>{% endif %}
   {% else %}
   <p id="support-destination" class="hint">使い方や削除のご相談は、えらぶ材すぽっと公式LINEへ送ってください。ここには電話番号やメールアドレスを書かず、お困りの内容だけを入力してください。</p>
   <label for="support-message">お問い合わせ内容</label>
-  <textarea id="support-message" rows="6" maxlength="2000" required aria-describedby="support-destination support-limit" placeholder="困っていることや、ご質問を入力してください"></textarea>
+  <textarea id="support-message" rows="6" maxlength="2000" required aria-describedby="support-destination support-limit" placeholder="困っていることや、ご質問を入力してください">{% if match_context %}投稿への問い合わせ番号：{{ match_context.match_id }}{{ '\n\n' }}{% endif %}</textarea>
   <p id="support-limit" class="hint">2,000文字まで入力できます。</p>
   <div class="support-contact__actions">
     <button id="support-copy" type="button" class="secondary-button">内容をコピーする</button>

@@ -200,7 +200,10 @@ test('confirmation waits for image preparation and prevents duplicate submission
   const context = vm.createContext({
     window: {addEventListener() {}, preparePostImages: () => { prepared++; return pending; },
       refreshCsrfToken: async target => { assert.equal(target, form); assert.equal(sent, 0); }},
-    document: {querySelectorAll: () => [form], querySelector: () => node('main'),
+    document: {querySelectorAll: selector => {
+      assert.equal(selector, 'form[data-requires-user-registration]');
+      return [form];
+    }, querySelector: () => node('main'),
       createElement: tag => { const result = node(tag); nodes.push(result); return result; }},
     URL: {revokeObjectURL() {}}, queueMicrotask,
   });

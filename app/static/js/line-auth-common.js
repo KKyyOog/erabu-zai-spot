@@ -12,7 +12,7 @@
   const redirectUrl = () => {
     const incoming = new URLSearchParams(window.location.search || '');
     const safe = new URLSearchParams();
-    for (const key of ['tab', 'match', 'refresh', 'notification_required', 'q', 'area', 'type', 'material_type', 'page']) {
+    for (const key of ['tab', 'match', 'refresh', 'notification_required', 'resume', 'about', 'q', 'area', 'type', 'material_type', 'page']) {
       if (incoming.has(key)) safe.set(key, incoming.get(key).slice(0, 100));
     }
     return `${window.location.origin}${window.location.pathname}${safe.size ? `?${safe}` : ''}`;

@@ -87,18 +87,27 @@
     </div>
   </dl>
 
-  {% if material.effective_status == 'active' %}
-    <form method="post" action="{{ url_for('materials.interest') }}">
+  {% if existing_match %}
+    <p>この投稿への問い合わせは受付済みです。</p>
+    <a class="button-link" href="{{ url_for('users.me', tab='matches', match=existing_match, refresh='1') }}">この問い合わせを開く</a>
+  {% elif own_post %}
+    <p class="hint">自分の投稿への問い合わせは、マイページで確認できます。</p>
+  {% elif material.effective_status == 'active' %}
+    {% if notification_setup %}
+      <p><a class="button-link secondary" href="{{ url_for('users.me', resume=resume, notification_required='1', _anchor='notification-readiness') }}">入力前にLINE通知を設定する</a></p>
+    {% endif %}
+    <form id="post-inquiry" method="post" action="{{ url_for('materials.interest') }}" data-draft-kind="material:{{ material.material_id }}" data-draft-restore="auto">
       <input type="hidden" name="material_id" value="{{ material.material_id }}">
       <input type="hidden" name="line_user_id" id="line_user_id">
       <input type="hidden" name="user_id" id="user_id">
 
-      <label>問い合わせメッセージ（任意）</label>
+      <p class="hint">送信するには、LINEでの本人確認と公式アカウントの友だち追加が必要です。</p>
+      <label>投稿者へのメッセージ（任意）</label>
       <textarea name="message" maxlength="1000" rows="3" placeholder="{{ '提供できそうな材があります。' if material.post_type == 'request' else '受け渡し方法や現物確認について相談したいです。' }}"></textarea>
 
       <p class="hint">電話番号やメールアドレスは入力せず、送信後にマイページの「問い合わせ」から連絡先カードを使って共有してください。</p>
       <button type="submit">
-        {{ '提供できます・問い合わせる' if material.post_type == 'request' else 'この材について問い合わせる' }}
+        {{ '投稿者に提供を申し出る' if material.post_type == 'request' else '投稿者に問い合わせる' }}
       </button>
     </form>
   {% else %}
@@ -110,5 +119,5 @@
 <script>
   window.LIFF_ID = {{ LIFF_ID|tojson }};
 </script>
-<script src="{{ url_for('static', filename='js/liff.js', v='20260914-callback') }}"></script>
+<script src="{{ url_for('static', filename='js/liff.js', v='20261211-draft') }}"></script>
 {% endblock %}

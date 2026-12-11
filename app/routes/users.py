@@ -1,3 +1,6 @@
+import re
+from urllib.parse import quote
+
 from flask import Blueprint, abort, current_app, jsonify, make_response, render_template, request, redirect, url_for, flash, session
 
 from app.services.db_service import (
@@ -10,13 +13,14 @@ from app.services.db_service import (
     get_contact_card_by_user,
     get_me_profile_by_line_user_id,
     record_contact_share,
+    record_match_reply,
     get_matching_history_by_id,
     contact_card_version,
     upsert_contact_card,
     update_matching_status,
     update_user,
 )
-from app.services.line_service import send_line_message
+from app.services.line_service import get_line_official_account_id, send_line_message
 from app.services.notification_service import deliver_notification
 from app.services.onboarding_service import send_welcome_once
 from app.services.line_auth_service import LineAuthError, require_verified_line_user_id, session_identity_is_fresh
@@ -51,6 +55,32 @@ USER_FIELD_LIMITS = {
 }
 
 MATCH_STATUS_OPTIONS = ("未対応", "連絡・調整中", "成立", "辞退")
+POST_RESUME_ENDPOINTS = {
+    "offer": "materials.register_material",
+    "request": "materials.register_request",
+    "demolition": "materials.register_demolition",
+}
+PROFILE_LABELS = {
+    "display_name": "投稿に表示する名前", "address": "主な活動エリア",
+    "transport_info": "材を運ぶ方法", "business_name": "事業者名",
+    "user_category": "利用区分", "area": "エリア",
+    "contact_display_name": "共有用の表示名", "contact_method": "連絡方法",
+    "contact_value": "連絡先", "contact_available_time": "連絡しやすい時間帯",
+    "contact_message": "ひとこと",
+}
+
+
+def _resume_url(resume):
+    if resume in POST_RESUME_ENDPOINTS:
+        return url_for(POST_RESUME_ENDPOINTS[resume])
+    kind, _, entry_id = resume.partition(":")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", entry_id):
+        return ""
+    if kind == "material":
+        return url_for("materials.detail", material_id=entry_id, _anchor="post-inquiry")
+    if kind == "viewing":
+        return url_for("materials.demolition_detail", property_id=entry_id, _anchor="post-inquiry")
+    return ""
 
 
 def _reject_overlong_user_input(form):
@@ -58,7 +88,7 @@ def _reject_overlong_user_input(form):
     if not invalid:
         return False
     field, max_length = invalid
-    flash(f"入力が長すぎます（{field}: 最大{max_length}文字）。")
+    flash(f"「{PROFILE_LABELS[field]}」は{max_length}文字以内で入力してください。")
     return True
 
 
@@ -210,7 +240,16 @@ def me():
     preview = None
     if user_id and not session.get("_flashes") and not request.args.get("refresh") and not request.args.get("match"):
         preview = get_activity_preview(user_id)
-    return render_template("users/me.html", verified_user_id=user_id, activity_preview=preview), {"Cache-Control": "no-store"}
+    resume = request.args.get("resume", "")
+    resume_url = _resume_url(resume)
+    saved = session.pop("profile_saved", False)
+    account_id = current_app.config.get("LINE_OFFICIAL_ACCOUNT_ID", "").strip()
+    if not account_id and request.args.get("notification_required") == "1":
+        account_id = get_line_official_account_id()
+    official_friend_url = "https://line.me/R/ti/p/" + quote(account_id, safe="") if account_id else ""
+    return render_template("users/me.html", verified_user_id=user_id, activity_preview=preview,
+                           resume=resume if resume_url else "", resume_url=resume_url,
+                           profile_saved=saved, official_friend_url=official_friend_url), {"Cache-Control": "no-store"}
 
 
 @users_bp.route("/me/data", methods=["POST"])
@@ -294,29 +333,33 @@ def me_data():
 @users_bp.route("/me/save", methods=["POST"])
 def me_save():
     form = request.form.to_dict()
+    resume = form.get("resume", "")
+    destination = url_for("users.me", tab="profile", resume=resume if _resume_url(resume) else None)
     if _reject_overlong_user_input(form) or _reject_invalid_contact(form):
-        return redirect(url_for("users.me"))
+        return redirect(destination)
     resolved_user_id = _resolve_user_id(form)
     try:
         resolved_user_id = require_verified_line_user_id(resolved_user_id)
     except LineAuthError:
-        flash("LINE login verification failed. Please reopen this page from LINE.")
-        return redirect(url_for("users.me"))
+        flash("LINEで本人確認ができませんでした。認証し直してから保存してください。")
+        return redirect(destination)
 
     if not resolved_user_id or resolved_user_id.lower() == "me":
         flash("LINE user ID を取得できませんでした。画面を開き直してください。")
-        return redirect(url_for("users.me"))
+        return redirect(destination)
 
     form["line_user_id"] = resolved_user_id
     form["user_id"] = resolved_user_id
     form["userid"] = resolved_user_id
 
     required_fields = ["display_name", "address", "transport_info"]
-    missing = [field for field in required_fields if not form.get(field)]
+    for field in required_fields:
+        form[field] = form.get(field, "").strip()
+    missing = [PROFILE_LABELS[field] for field in required_fields if not form[field]]
 
     if missing:
-        flash("必須項目が入力されていません。")
-        return redirect(url_for("users.me"))
+        flash("次の必須項目を入力してください。 " + "、".join(missing))
+        return redirect(destination)
 
     exists = get_user_by_line_user_id(resolved_user_id) is not None
     result = update_user(resolved_user_id, form)
@@ -327,11 +370,41 @@ def me_save():
             send_welcome_once(resolved_user_id)
 
     if result:
+        session["completed_draft"] = {"kind": "profile", "owner": resolved_user_id}
+        session["profile_saved"] = True
         flash("ユーザー情報を更新しました。" if exists else "ユーザー情報を登録しました。")
     else:
         flash("ユーザー情報の保存に失敗しました。")
 
-    return redirect(url_for("users.me", tab="profile"))
+    return redirect(destination)
+
+
+@users_bp.post("/matches/<match_type>/<match_id>/reply")
+def reply_to_match(match_type, match_id):
+    try:
+        user_id = require_verified_line_user_id(_resolve_user_id(request.form))
+    except LineAuthError:
+        flash("LINEで本人確認ができませんでした。認証し直してから返信してください。")
+        return redirect(url_for("users.me", tab="matches", match=match_id))
+    reply_id = request.form.get("submission_key", "")
+    message = request.form.get("message", "").strip()
+    destination = url_for("users.me", tab="matches", match=match_id, refresh="1")
+    if not re.fullmatch(r"[0-9a-f]{32}", reply_id) or not 1 <= len(message) <= 500:
+        flash("返信は1〜500文字で入力してください。")
+        return redirect(destination)
+    result = record_match_reply(match_type, match_id, user_id, reply_id, message)
+    if result == "missing":
+        abort(404)
+    if result == "saved":
+        notification_sent = deliver_notification(reply_id, sender=send_line_message)
+        flash("返信を保存しました。" if notification_sent else "返信を保存しました。LINE通知は再送待ちです。")
+    elif result == "closed":
+        flash("この問い合わせは終了しています。")
+    elif result == "invalid":
+        flash("返信を保存できませんでした。内容を確認してからもう一度お試しください。")
+    if result in ("saved", "duplicate"):
+        session["completed_draft"] = {"kind": f"reply:{match_id}", "owner": user_id}
+    return redirect(destination)
 
 
 @users_bp.post("/me/contact/delete")
@@ -367,6 +440,9 @@ def share_contact(match_type, match_id):
     _, match = get_matching_history_by_id(match_id, match_type)
     if not match or line_user_id not in (match["provider_user_id"], match["requester_user_id"]):
         abort(404)
+    if match["status"] in ("成立", "辞退"):
+        flash("この問い合わせは終了しています。")
+        return redirect(url_for("users.me", tab="matches", match=match_id, refresh="1"))
     target_id = match["requester_user_id"] if match["provider_user_id"] == line_user_id else match["provider_user_id"]
     card = get_contact_card_by_user(line_user_id)
     if request.method == "POST" and request.form.get("action") == "save_contact":
@@ -397,6 +473,9 @@ def share_contact(match_type, match_id):
     if error == "contact_card_inactive":
         flash("連絡先カードが共有停止中です。")
         return redirect(url_for("users.me"))
+    if error == "match_closed":
+        flash("この問い合わせは終了しています。")
+        return redirect(url_for("users.me", tab="matches", match=match_id, refresh="1"))
     if error:
         flash("連絡先カードの共有に失敗しました。")
         return redirect(url_for("users.me"))

@@ -235,7 +235,8 @@ class UiFlowTestCase(unittest.TestCase):
         self.assertEqual(query["q"], ["角材"])
         self.assertEqual(query["area"], ["知名町"])
         page = self.client.get(response.location).get_data(as_text=True)
-        self.assertIn("問い合わせの履歴を見る", page)
+        self.assertIn("この問い合わせを開く", page)
+        self.assertIn("match=match_", page)
         self.assertIn("送り直す必要はありません", page)
         self.assertNotIn("問い合わせを受け付けました", self.client.get(response.location).get_data(as_text=True))
 

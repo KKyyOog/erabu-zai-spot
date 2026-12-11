@@ -7,9 +7,9 @@
   <aside class="next-step-card" role="status">
     <h3>問い合わせを受け付けました</h3>
     <p>マイページの「問い合わせ」に保存しました。次は相手の返答を待ちましょう。</p>
-    {% if not inquiry_result.notification_sent %}<p>LINE通知はまだ送信できていません。問い合わせ自体を送り直す必要はありません。</p>{% endif %}
+    {% if not inquiry_result.notification_sent %}<p>LINE通知は再送待ちです。問い合わせを送り直す必要はありません。</p>{% endif %}
     <p class="hint">自分の連絡先を送る場合は、問い合わせの履歴から確認できます。</p>
-    <a class="button-link" href="{{ url_for('users.me', tab='matches', refresh='1') }}">問い合わせの履歴を見る</a>
+    <a class="button-link" href="{{ url_for('users.me', tab='matches', match=inquiry_result.match_id, refresh='1') }}">この問い合わせを開く</a>
   </aside>
   {% endif %}
   {% set type_names = {'offer': '材わたし', 'request': '材さがし', 'demolitions': '解体物件'} %}
@@ -77,5 +77,5 @@
 
 <script>window.LIFF_ID = {{ LIFF_ID|tojson }};</script>
 <script src="{{ url_for('static', filename='js/listing-cache.js', v='20261211') }}"></script>
-<script src="{{ url_for('static', filename='js/liff.js', v='20260914-callback') }}" defer></script>
+<script src="{{ url_for('static', filename='js/liff.js', v='20261211-draft') }}" defer></script>
 {% endblock %}

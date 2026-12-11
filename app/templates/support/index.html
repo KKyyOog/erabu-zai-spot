@@ -2,7 +2,8 @@
 {% block content %}
 <section class="card">
   <h2>運営へのお問い合わせ</h2>
-  {% if support_enabled %}{% include 'support/_form.html' %}{% endif %}
+  {% if support_enabled %}{% include 'support/_form.html' %}
+  {% else %}<a href="{{ url_for('help_page', about=match_context.reference if match_context else None) }}#support-title">公式LINEで運営に相談する</a>{% endif %}
 </section>
 <section class="card">
   <h2>受付履歴</h2>

@@ -39,7 +39,7 @@ class HistoryPerformanceTests(unittest.TestCase):
             with patch.object(db, "_select_many", wraps=db._select_many) as queries:
                 history = db.get_matching_history_by_user("visitor")
             self.assertEqual(len(history), 20)
-            self.assertEqual(queries.call_count, 4)
+            self.assertEqual(queries.call_count, 5)
             self.assertTrue(all(r["entry_title"] == "Wood" and r["other_display_name"] == "Owner" for r in history))
             self.assertTrue(all(r["received_contact"] is None for r in history))
 

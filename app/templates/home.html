@@ -66,7 +66,7 @@
     <section id="how" class="section how-layout" aria-labelledby="how-title">
       <div><h2 id="how-title">利用の流れ</h2><p class="section-note">投稿から受け渡しまで</p><a href="{{ url_for('usage_guide') }}">詳しい使い方を見る →</a></div>
       <ol class="steps">
-        <li><h3>LINEでユーザー登録</h3><p>公式アカウントを友だち追加し、「ユーザーページ」で名前・活動場所・材を運ぶ方法を登録します。</p></li>
+        <li><h3>LINEで利用を始める</h3><p>マイページでLINE本人確認を行い、投稿用のプロフィールと通知の受け取りを設定します。</p></li>
         <li><h3>材を投稿する・探す</h3><p>譲るときは写真やサイズを投稿。探すときは一覧を見るか、欲しい材を募集します。</p></li>
         <li><h3>問い合わせて条件を相談</h3><p>問い合わせは投稿者へLINEで通知されます。マイページから自分の連絡先を送り、相手と相談します。</p></li>
         <li><h3>日時と場所を決めて受け渡し</h3><p>材の状態・費用・運搬方法を確認してください。解体物件は、見学や取り外しの条件も事前に相談します。</p></li>
@@ -85,14 +85,14 @@
 
     </section>
     <section id="start" class="section start-panel" aria-labelledby="start-title">
-      <div><h2 id="start-title">投稿・問い合わせはLINEから</h2><p>初めて利用する方は、ユーザー登録をお願いします。</p></div>
+      <div><h2 id="start-title">投稿・問い合わせはLINEから</h2><p>初回設定の進み具合はマイページで確認できます。</p></div>
       <div class="start-actions">
-        {% if friend_url %}
+        {% if LIFF_ID %}
+        <a class="button line-button" href="{{ liff_url_for('users.me', tab='profile') }}">はじめて使う・マイページを開く <span aria-hidden="true">↗</span></a>
+        {% if friend_url %}<a class="text-link" href="{{ friend_url }}">LINEで友だち追加する</a>{% endif %}
+        {% elif friend_url %}
         <a class="button line-button" href="{{ friend_url }}">LINEで友だち追加する <span aria-hidden="true">↗</span></a>
-        <p class="start-note">友だち追加後、トーク画面の「ユーザーページ」から登録できます。</p>
-        {% elif LIFF_ID %}
-        <a class="button line-button" href="{{ liff_url_for('users.me') }}">LINEでユーザー登録へ進む <span aria-hidden="true">↗</span></a>
-        <p class="start-note">LINEの画面が開きます。画面の案内に沿って登録してください。</p>
+        <p class="start-note">友だち追加後、トーク画面のメニューからマイページを開けます。</p>
         {% else %}
         <p class="start-note">LINEでの登録案内は準備中です。公開中の投稿は下のリンクからご覧いただけます。</p>
         {% endif %}
