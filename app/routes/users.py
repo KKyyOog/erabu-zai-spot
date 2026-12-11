@@ -21,6 +21,7 @@ from app.services.db_service import (
     update_user,
 )
 from app.services.line_service import get_line_official_account_id, send_line_message
+from app.services.liff_service import liff_url_for
 from app.services.notification_service import deliver_notification
 from app.services.onboarding_service import send_welcome_once
 from app.services.line_auth_service import LineAuthError, require_verified_line_user_id, session_identity_is_fresh
@@ -234,6 +235,14 @@ def update_profile(line_user_id):
 
 @users_bp.route("/me", methods=["GET"])
 def me():
+    legacy_match = request.args.get("match")
+    if legacy_match or request.args.get("tab") == "matches":
+        endpoint = "chat.room" if legacy_match else "chat.index"
+        values = {"match_id": legacy_match} if legacy_match else {}
+        destination = url_for(endpoint, **values)
+        if any(key in request.args for key in ("liff.state", "liffClientId", "liffRedirectUri", "code", "error")):
+            return render_template("chat/login.html", chat_destination=destination, chat_liff_url=liff_url_for(endpoint, **values))
+        return redirect(destination)
     user_id = session.get("line_user_id") or ""
     if not current_app.config["LINE_LOGIN_ENABLED"] or user_id.startswith("anon_") or not session_identity_is_fresh():
         user_id = ""
@@ -271,7 +280,7 @@ def me_data():
     # so the browser does not need a separate session-sync request first.
     session["line_user_id"] = user_id
     scope = (data.get("scope") or "all").strip().lower()
-    if scope not in ("all", "profile", "activity"):
+    if scope not in ("all", "profile", "activity", "posts"):
         return jsonify({"ok": False, "message": "invalid scope"}), 400
 
     force_refresh = data.get("refresh") is True
@@ -297,13 +306,14 @@ def me_data():
         }
         return jsonify(payload)
 
-    if scope == "activity":
+    if scope in ("activity", "posts"):
         payload = {
             "ok": True,
             "materials": get_materials_by_line_user_id(user_id),
             "demolition_properties": get_demolition_properties_by_line_user_id(user_id),
-            "matching_history": get_matching_history_by_user(user_id),
         }
+        if scope == "activity":
+            payload["matching_history"] = get_matching_history_by_user(user_id)
         store_activity_preview(user_id, payload)
     else:
         user, contact_card = get_me_profile_by_line_user_id(user_id)
@@ -385,10 +395,10 @@ def reply_to_match(match_type, match_id):
         user_id = require_verified_line_user_id(_resolve_user_id(request.form))
     except LineAuthError:
         flash("LINEで本人確認ができませんでした。認証し直してから返信してください。")
-        return redirect(url_for("users.me", tab="matches", match=match_id))
+        return redirect(url_for("chat.room", match_id=match_id))
     reply_id = request.form.get("submission_key", "")
     message = request.form.get("message", "").strip()
-    destination = url_for("users.me", tab="matches", match=match_id, refresh="1")
+    destination = url_for("chat.room", match_id=match_id)
     if not re.fullmatch(r"[0-9a-f]{32}", reply_id) or not 1 <= len(message) <= 500:
         flash("返信は1〜500文字で入力してください。")
         return redirect(destination)
@@ -404,6 +414,7 @@ def reply_to_match(match_type, match_id):
         flash("返信を保存できませんでした。内容を確認してからもう一度お試しください。")
     if result in ("saved", "duplicate"):
         session["completed_draft"] = {"kind": f"reply:{match_id}", "owner": user_id}
+        destination = url_for("chat.room", match_id=match_id, _anchor="latest-message")
     return redirect(destination)
 
 
@@ -430,8 +441,8 @@ def share_contact(match_type, match_id):
     try:
         line_user_id = require_verified_line_user_id(line_user_id)
     except LineAuthError:
-        flash("LINE login verification failed. Please reopen this page from LINE.")
-        return redirect(url_for("users.me"))
+        flash("LINEで本人確認を済ませてから、連絡先を共有してください。")
+        return redirect(url_for("chat.room", match_id=match_id))
 
     if not line_user_id:
         flash("LINE user ID を取得できませんでした。")
@@ -442,7 +453,7 @@ def share_contact(match_type, match_id):
         abort(404)
     if match["status"] in ("成立", "辞退"):
         flash("この問い合わせは終了しています。")
-        return redirect(url_for("users.me", tab="matches", match=match_id, refresh="1"))
+        return redirect(url_for("chat.room", match_id=match_id))
     target_id = match["requester_user_id"] if match["provider_user_id"] == line_user_id else match["provider_user_id"]
     card = get_contact_card_by_user(line_user_id)
     if request.method == "POST" and request.form.get("action") == "save_contact":
@@ -469,16 +480,16 @@ def share_contact(match_type, match_id):
         return redirect(url_for("users.share_contact", match_type=match_type, match_id=match_id))
     if error == "contact_card_missing":
         flash("連絡先カードを入力してから共有してください。")
-        return redirect(url_for("users.me"))
+        return redirect(url_for("chat.room", match_id=match_id))
     if error == "contact_card_inactive":
         flash("連絡先カードが共有停止中です。")
-        return redirect(url_for("users.me"))
+        return redirect(url_for("chat.room", match_id=match_id))
     if error == "match_closed":
         flash("この問い合わせは終了しています。")
-        return redirect(url_for("users.me", tab="matches", match=match_id, refresh="1"))
+        return redirect(url_for("chat.room", match_id=match_id))
     if error:
         flash("連絡先カードの共有に失敗しました。")
-        return redirect(url_for("users.me"))
+        return redirect(url_for("chat.room", match_id=match_id))
 
     notification_sent = deliver_notification(share_result["contact_share_id"], sender=send_line_message)
 
@@ -489,26 +500,26 @@ def share_contact(match_type, match_id):
             "連絡先カードは共有履歴に保存しましたが、相手へのLINE通知に失敗しました。"
             "必要に応じて運営者へ連絡してください。"
         )
-    return redirect(url_for("users.me", refresh="1", tab="matches", match=match_id))
+    return redirect(url_for("chat.room", match_id=match_id))
 
 
 @users_bp.route("/matches/<match_type>/<match_id>/status", methods=["POST"])
 def update_match_status(match_type, match_id):
     if match_type not in ("material", "request", "viewing"):
         flash("マッチ種別が不正です。")
-        return redirect(url_for("users.me", refresh="1", tab="matches"))
+        return redirect(url_for("chat.index"))
 
     status = (request.form.get("status") or "").strip()
     if status not in MATCH_STATUS_OPTIONS:
         flash("マッチング状態が不正です。")
-        return redirect(url_for("users.me", refresh="1", tab="matches"))
+        return redirect(url_for("chat.room", match_id=match_id))
 
     line_user_id = _resolve_user_id(request.form)
     try:
         line_user_id = require_verified_line_user_id(line_user_id)
     except LineAuthError:
-        flash("LINE login verification failed. Please reopen this page from LINE.")
-        return redirect(url_for("users.me", tab="matches"))
+        flash("LINEで本人確認を済ませてから、やり取りの状態を変更してください。")
+        return redirect(url_for("chat.room", match_id=match_id))
 
     updated_match = update_matching_status(
         match_id,
@@ -521,7 +532,7 @@ def update_match_status(match_type, match_id):
     )
     if not updated_match:
         flash("状態が変更されたか、この操作を行えません。最新の内容を確認して、もう一度お試しください。")
-        return redirect(url_for("users.me", refresh="1", tab="matches"))
+        return redirect(url_for("chat.room", match_id=match_id))
 
     notification_sent = deliver_notification(updated_match["notification_id"], sender=send_line_message)
 
@@ -533,4 +544,4 @@ def update_match_status(match_type, match_id):
             f"問い合わせは「{status_label}」にしましたが、相手へのLINE通知に失敗しました。"
             "必要に応じて運営者へ連絡してください。"
         )
-    return redirect(url_for("users.me", tab="matches", refresh="1", match=match_id))
+    return redirect(url_for("chat.room", match_id=match_id))

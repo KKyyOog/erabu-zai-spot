@@ -89,10 +89,6 @@ def store_activity_preview(user_id, activity):
     preview = {
         "materials": [item.get("title") or "材の投稿" for item in activity["materials"]],
         "demolitions": [item.get("property_name") or "解体物件" for item in activity["demolition_properties"]],
-        "matches": [
-            (item.get("entry_title") or "投稿への問い合わせ", item.get("status") or "未対応")
-            for item in activity["matching_history"]
-        ],
     }
     with _profile_cache_lock:
         _activity_previews[user_id] = (time.monotonic() + 600, preview)

@@ -3,7 +3,7 @@ from contextlib import nullcontext
 import time
 import json
 import hashlib
-from urllib.parse import urlparse, urlencode
+from urllib.parse import quote, urlparse
 from uuid import uuid4
 import unicodedata
 
@@ -1134,8 +1134,8 @@ def enqueue_notification(conn, notification_id, app_user_id, match_id):
     target = app_user_id
     if app_user_id.startswith("anon_"):
         target = conn.execute(select(line_notification_links.c.line_user_id).where(line_notification_links.c.app_user_id == app_user_id)).scalar() or ""
-    path = "/users/me?" + urlencode({"tab": "matches", "refresh": "1", "match": match_id})
-    message = f"{MATCH_NOTIFICATION_PREFIX}マイページで内容をご確認ください。\n{build_liff_url(path)}"
+    path = "/chat/" + quote(match_id, safe="")
+    message = f"{MATCH_NOTIFICATION_PREFIX}チャットで内容をご確認ください。\n{build_liff_url(path)}"
     enqueue_line_notification(conn, notification_id, app_user_id, target, message)
 
 
@@ -1215,7 +1215,7 @@ def upsert_matching_history_record(record, match_type="material"):
     return _upsert_by_pk(matching_history, "match_id", record, defaults)
 
 
-def get_matching_history_by_user(line_user_id):
+def get_matching_history_by_user(line_user_id, *, match_id=None, summary=False):
     stmt = (
         select(matching_history, notification_outbox.c.status.label("initial_notification_state"))
         .outerjoin(notification_outbox, notification_outbox.c.notification_id == matching_history.c.match_id)
@@ -1227,6 +1227,8 @@ def get_matching_history_by_user(line_user_id):
         )
         .order_by(matching_history.c.created_at.desc())
     )
+    if match_id is not None:
+        stmt = stmt.where(matching_history.c.match_id == match_id)
     history = _select_many(stmt)
     if not history:
         return []
@@ -1248,8 +1250,9 @@ def get_matching_history_by_user(line_user_id):
                 other_users.setdefault(user[key], user)
     # Only expose the snapshot explicitly sent to this viewer, never a live profile card.
     cutoff = contact_share_cutoff()
-    received = _select_many(select(contact_share_logs).where(
+    received = [] if summary else _select_many(select(contact_share_logs).where(
         contact_share_logs.c.to_user_id == line_user_id,
+        contact_share_logs.c.match_id.in_(match_ids),
         contact_share_logs.c.share_status == "shared",
         contact_share_date() >= cutoff,
     ).order_by(contact_share_logs.c.shared_at.desc(), contact_share_logs.c.created_at.desc()))
@@ -1260,9 +1263,19 @@ def get_matching_history_by_user(line_user_id):
             for key in ("display_name", "contact_method", "contact_value", "available_time", "message")
         })
     replies = {}
-    for reply in _select_many(select(match_replies).where(
+    reply_stmt = select(
+        match_replies.c.match_id, match_replies.c.sender_id, match_replies.c.created_at,
+        (func.substr(match_replies.c.message, 1, 100).label("message") if summary else match_replies.c.message),
+    ).where(
         match_replies.c.match_id.in_(match_ids),
-    ).order_by(match_replies.c.created_at, match_replies.c.reply_id)):
+    ).order_by(match_replies.c.created_at, match_replies.c.reply_id)
+    if summary:
+        latest = match_replies.alias("latest_reply")
+        latest_id = select(latest.c.reply_id).where(latest.c.match_id == match_replies.c.match_id).order_by(
+            latest.c.created_at.desc(), latest.c.reply_id.desc(),
+        ).limit(1).scalar_subquery()
+        reply_stmt = reply_stmt.where(match_replies.c.reply_id == latest_id)
+    for reply in _select_many(reply_stmt):
         replies.setdefault(reply["match_id"], []).append({
             "sent": reply["sender_id"] == line_user_id,
             "message": reply["message"],
@@ -1293,6 +1306,17 @@ def get_matching_history_by_user(line_user_id):
         if is_sender:
             record["inquiry_notification_state"] = state
     return history
+
+
+def count_other_open_matches(match):
+    column = matching_history.c.property_id if match["match_type"] == "viewing" else matching_history.c.material_id
+    with _engine().connect() as conn:
+        return conn.execute(select(func.count()).select_from(matching_history).where(
+            matching_history.c.match_id != match["match_id"],
+            matching_history.c.match_type == match["match_type"],
+            column == match["entry_id"],
+            matching_history.c.status.not_in(("成立", "辞退")),
+        )).scalar_one()
 
 
 def get_matching_history_by_id(match_id, match_type="material"):

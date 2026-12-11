@@ -21,24 +21,26 @@ class UiFlowTestCase(unittest.TestCase):
     def test_bottom_navigation_and_help_destinations(self):
         destinations = {
             '/materials/list': 'すぽっと',
-            '/materials/register/request': '材さがし',
-            '/materials/register/material': '材わたし',
+            '/materials/register': '＋',
             '/users/me': 'マイページ',
-            '/help': 'ヘルプ',
+            '/chat': 'チャット',
         }
+        self.authenticate('visitor')
         for path, label in destinations.items():
             with self.subTest(path=path):
                 response = self.client.get(path)
                 self.assertEqual(response.status_code, 200)
                 html = response.get_data(as_text=True)
                 navigation = re.search(r'<nav class="main-navigation".*?</nav>', html, re.S).group()
-                current = re.search(r'<a [^>]*aria-current="page"[^>]*>(.*?)</a>', navigation, re.S).group(1)
-                self.assertIn(f'>{label}</span>', current)
+                current = re.search(r'<a [^>]*aria-current="page"[^>]*>.*?</a>', navigation, re.S).group()
+                self.assertIn('aria-label="＋ 投稿する"' if label == '＋' else f'>{label}</span>', current)
                 self.assertEqual(navigation.count('aria-current="page"'), 1)
-                self.assertEqual(navigation.count('<a '), 5)
-                self.assertEqual(navigation.count('<svg '), 5)
-                for destination in destinations:
-                    self.assertIn(f'href="{destination}"', navigation)
+                self.assertEqual(navigation.count('<svg '), 4)
+                self.assertEqual(re.findall(r'href="([^"]+)"', navigation), list(destinations))
+        my_page = self.client.get('/users/me?tab=help').text
+        self.assertIn('id="help-panel"', my_page)
+        self.assertIn('href="/help#support-title"', my_page)
+        self.assertNotIn('id="matching-history-container"', my_page)
         guide = self.client.get('/guide').get_data(as_text=True)
         help_page = self.client.get('/help').get_data(as_text=True)
         for html in (guide, help_page):
@@ -105,10 +107,10 @@ class UiFlowTestCase(unittest.TestCase):
             version = re.search(r'name="contact_version" value="([a-f0-9]+)"', text).group(1)
             response = self.post_form(route, {"contact_version": version})
         self.assertEqual(len(self.shares()), 1)
-        self.assertIn("tab=matches", response.location)
+        self.assertIn("/chat/match_", response.location)
         send.assert_called_once()
         self.assertEqual(send.call_args.args[0], 'visitor')
-        self.assertIn('tab=matches', send.call_args.args[1])
+        self.assertIn(response.location, send.call_args.args[1])
         self.assertNotIn('090-1234-5678', send.call_args.args[1])
 
     def test_direct_post_without_confirmation_does_not_share(self):
@@ -235,8 +237,8 @@ class UiFlowTestCase(unittest.TestCase):
         self.assertEqual(query["q"], ["角材"])
         self.assertEqual(query["area"], ["知名町"])
         page = self.client.get(response.location).get_data(as_text=True)
-        self.assertIn("この問い合わせを開く", page)
-        self.assertIn("match=match_", page)
+        self.assertIn("このチャットを開く", page)
+        self.assertIn('href="/chat/match_', page)
         self.assertIn("送り直す必要はありません", page)
         self.assertNotIn("問い合わせを受け付けました", self.client.get(response.location).get_data(as_text=True))
 

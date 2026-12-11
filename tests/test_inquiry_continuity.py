@@ -1,6 +1,5 @@
 import unittest
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 from sqlalchemy import select, update
@@ -58,13 +57,13 @@ class InquiryContinuityTests(unittest.TestCase):
                         match_id = db.get_open_match_id(kind, entry, "visitor")
                         conn.execute(update(db.matching_history).where(db.matching_history.c.match_id == match_id)
                                      .values(created_at="2025-01-01 00:00:00"))
-                    self.assertIn(f"match={match_id}", first.text)
+                    self.assertIn(f'href="/chat/{match_id}"', first.text)
                     detail_url = f"/materials/demolitions/{entry}" if kind == "viewing" else f"/materials/{entry}"
                     detail = self.client.get(detail_url)
                     self.assertEqual(detail.headers["Cache-Control"], "private, no-store")
-                    self.assertIn(f"match={match_id}", detail.text)
+                    self.assertIn(f'href="/chat/{match_id}"', detail.text)
                     second = self.post_form(path, fields)
-                    self.assertEqual(parse_qs(urlsplit(second.location).query)["match"], [match_id])
+                    self.assertEqual(second.location, f"/chat/{match_id}")
                     send.assert_called_once()
                     with self.app.app_context():
                         _, match = db.get_matching_history_by_id(match_id, kind)
@@ -90,7 +89,7 @@ class InquiryContinuityTests(unittest.TestCase):
         with patch("app.routes.users.send_line_message", return_value=False) as send:
             first = self.post_form(path, fields, follow_redirects=True)
             self.assertIn("返信を保存しました。LINE通知は再送待ちです。", first.text)
-            self.assertIn(f"match={match_id}", first.request.path + "?" + first.request.query_string.decode())
+            self.assertEqual(first.request.path, f"/chat/{match_id}")
             self.post_form(path, fields)
             send.assert_called_once()
             self.assertEqual(send.call_args.args[0], "owner")

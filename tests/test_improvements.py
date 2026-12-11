@@ -56,8 +56,7 @@ class ImprovementsTestCase(unittest.TestCase):
         _, match = self.create_match()
         with self.app.app_context(), db._engine().connect() as conn:
             message = conn.execute(select(db.notification_outbox.c.message)).scalar()
-        self.assertIn(f'match={match}', message)
-        self.assertIn('tab=matches', message)
+        self.assertIn(f'/chat/{match}', message)
 
     def test_owner_can_complete_and_close_atomically(self):
         entry, match = self.create_match()

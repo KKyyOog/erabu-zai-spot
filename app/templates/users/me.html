@@ -4,9 +4,9 @@
 <h2>マイページ</h2>
 <p class="page-intro">確認したい項目を選んでください。</p>
 <nav class="page-tabs" aria-label="マイページの表示切り替え">
-  <button type="button" class="page-tab" data-tab-target="matches-panel">問い合わせ<span id="pending-match-count"></span></button>
   <button type="button" class="page-tab" data-tab-target="materials-panel">自分の投稿</button>
   <button type="button" class="page-tab active" data-tab-target="profile-panel">プロフィール</button>
+  <button type="button" class="page-tab" data-tab-target="help-panel">ヘルプ</button>
 </nav>
 <div id="status" class="user-page-status" role="status"></div>
 
@@ -168,18 +168,9 @@
   </div>
 </section>
 
-<section class="card tab-panel" id="matches-panel" hidden>
-  <h3>問い合わせ</h3>
-  <p class="hint">相手との連絡・進み具合を確認できます。</p>
-  <details class="inquiry-help">
-    <summary>やりとりの流れ</summary>
-    <ol><li>この履歴で条件や候補日を相談する</li><li>直接連絡が必要なら、確認画面から連絡先を共有する</li><li>受け渡し・見学が終わったら完了を伝える</li></ol>
-    <p class="hint">公式アカウントのLINEは、投稿への問い合わせや返信のお知らせに使います。</p>
-  </details>
-  <div class="hint" data-activity-status role="status"></div>
-  <div id="matching-history-container">
-    {% if activity_preview %}{% for title, status in activity_preview.matches %}<article class="history-card"><h4>{{ title }}</h4><p>{{ status }}</p></article>{% else %}<p class="hint">問い合わせ履歴はありません。</p>{% endfor %}{% endif %}
-  </div>
+<section class="tab-panel" id="help-panel" hidden>
+  {% include '_usage_guide.html' %}
+  {% include 'users/_support_links.html' %}
 </section>
 
 <script>
@@ -259,7 +250,7 @@
 
   let hasRegisteredProfile = false;
   let userSelectedTab = false;
-  const pageTabIds = {profile: 'profile-panel', materials: 'materials-panel', matches: 'matches-panel'};
+  const pageTabIds = {profile: 'profile-panel', materials: 'materials-panel', help: 'help-panel'};
   const pageParams = new URLSearchParams(window.location.search);
   const tabFromQuery = pageParams.get('notification_required') === '1' ? 'profile' : pageParams.get('tab');
   const requestedTab = Object.keys(pageTabIds).includes(tabFromQuery) ? tabFromQuery : '';
@@ -309,8 +300,7 @@
         event.preventDefault(); tabs[next].click(); tabs[next].focus();
       });
     });
-    const useSavedSession = verifiedUserId && !window.LineAuth.needsCallbackInitialization();
-    selectPageTab(requestedTab || (useSavedSession ? 'matches' : 'profile'));
+    selectPageTab(requestedTab || 'profile');
   }
 
   function getLiffDebugContext() {
@@ -702,94 +692,6 @@
     }
   }
 
-  function renderMatchingHistory(history) {
-    const container = document.getElementById('matching-history-container');
-    const userId = document.getElementById('line_user_id').value;
-    if (!history || !history.length) {
-      container.innerHTML = '<div class="empty-state"><h4>まだ問い合わせはありません</h4><p>気になる材に問い合わせると、ここで連絡先や進み具合を確認できます。</p><a class="button-link" href="/materials/list">すぽっとを見る</a></div>';
-      return;
-    }
-    const active = history.filter(match => !['成立', '辞退'].includes(match.status));
-    const finished = history.filter(match => ['成立', '辞退'].includes(match.status));
-    const openCounts = new Map();
-    for (const match of active) {
-      const key = `${match.match_type}:${match.entry_id}`;
-      openCounts.set(key, (openCounts.get(key) || 0) + 1);
-    }
-    const render = match => {
-      const type = match.match_type || 'material';
-      const provider = match.provider_user_id === userId;
-      const sent = (provider ? match.provider_contact_share_status : match.requester_contact_share_status) === 'shared';
-      const received = match.received_contact;
-      const incoming = type === 'request' ? !provider : provider;
-      const done = ['成立', '辞退'].includes(match.status);
-      const name = escapeHtml(match.other_display_name || '相手');
-      const action = `/users/matches/${encodeURIComponent(type)}/${encodeURIComponent(match.match_id)}`;
-      const replies = match.replies || [];
-      const lastReply = replies.at(-1);
-      const label = match.status === '成立' ? '完了' : match.status === '辞退' ? '見送り' : received ? '連絡先が届いています' : lastReply ? (lastReply.sent ? '相手の返答待ち' : '相手から返信あり') : incoming ? '返信できます' : '相手の返答待ち';
-      const contactLabels = {expired: '共有期限切れ', revoked: '共有取り消し'};
-      const sentState = provider ? match.provider_contact_share_status : match.requester_contact_share_status;
-      const sentLabel = sent ? '送信済み' : contactLabels[sentState] || '未送信';
-      const receivedLabel = received ? '受信済み' : contactLabels[match.received_contact_state] || '未受信';
-      const notificationLabel = {pending: 'LINE通知は再送待ちです。', failed: 'LINE通知を送れませんでした。', sent: '相手へのLINE通知をLINE側が受け付けました。'}[match.inquiry_notification_state];
-      let contact = '';
-      if (received) {
-        const value = received.contact_value || '';
-        let href = '';
-        if (received.contact_method === '電話' && /^[+0-9() -]+$/.test(value)) href = 'tel:' + value.replace(/[() -]/g, '');
-        if (received.contact_method === 'メール' && /^[^\s@]+@[^\s@]+$/.test(value)) href = 'mailto:' + encodeURIComponent(value);
-        if (received.contact_method === 'LINE' && /^https:\/\/(line\.me|lin\.ee)\//i.test(value)) href = value;
-        contact = `<details class="received-contact"${!done ? ' open' : ''}><summary>相手の連絡先</summary>
-          <p>${escapeHtml(received.display_name || '')} · ${escapeHtml(received.contact_method || '')}</p>
-          <p class="contact-value">${escapeHtml(value)}</p>
-          ${received.available_time ? `<p>連絡しやすい時間：${escapeHtml(received.available_time)}</p>` : ''}
-          ${received.message ? `<p>${escapeHtml(received.message)}</p>` : ''}
-          ${href ? `<a class="button-link" href="${escapeHtml(href)}">${received.contact_method === '電話' ? '電話する' : received.contact_method === 'メール' ? 'メールを作成する' : 'LINEを開く'}</a>` : '<p class="hint">この連絡先を使って、相手に直接ご連絡ください。</p>'}
-        </details>`;
-      }
-      const fields = `<input type="hidden" name="expected_status" value="${escapeHtml(match.status || '未対応')}">
-        <input type="hidden" name="expected_updated_at" value="${escapeHtml(match.updated_at || '')}">
-        <input type="hidden" name="line_user_id" value="${escapeHtml(userId)}">
-        <input type="hidden" name="id_token" value="${escapeHtml(currentIdToken)}">`;
-      const replyFieldId = `reply-${escapeHtml(match.match_id)}`;
-      const replyKey = globalThis.crypto?.randomUUID?.().replace(/-/g, '') || '';
-      const replyForm = `<details class="match-reply"><summary>条件を相談する・返信する</summary>
-        <form method="post" action="${action}/reply" data-draft-kind="reply:${escapeHtml(match.match_id)}" data-draft-restore="auto">
-          ${fields}<input type="hidden" name="submission_key" value="${replyKey}">
-          <label for="${replyFieldId}">返信（500文字まで）</label>
-          <p class="hint" id="${replyFieldId}-hint">電話番号や詳しい住所は、共有前に相手と相談してください。</p>
-          <textarea id="${replyFieldId}" name="message" rows="3" maxlength="500" aria-describedby="${replyFieldId}-hint" required></textarea>
-          <button type="submit">相手に返信する</button>
-        </form></details>`;
-      const otherOpen = (openCounts.get(`${match.match_type}:${match.entry_id}`) || 1) - 1;
-      const published = !['closed', 'expired', 'deleted', '削除済み', '受付終了'].includes(match.entry_status);
-      const completion = `<details class="match-completion"><summary>${type === 'viewing' ? '見学が終わったら' : '受け渡しが終わったら'}</summary>
-        <form method="post" action="${action}/status" data-confirm-message="この問い合わせを完了にして、相手に通知します。よろしいですか？">
-          ${fields}<input type="hidden" name="status" value="成立">
-           ${match.entry_owner_id === userId && type !== 'viewing' && published ? `<label>この投稿の新規問い合わせ</label><select name="completion_action" aria-label="この投稿の新規問い合わせ"><option value="keep">引き続き受け付ける</option><option value="close">新規受付を停止する</option></select><p class="hint">ほかに進行中の問い合わせが${otherOpen}件あります。新規受付を停止しても、進行中のやり取りは続けられます。</p>` : ''}
-          <button type="submit">${type === 'viewing' ? '見学' : '受け渡し'}完了を伝える</button>
-        </form></details>
-        <details class="match-completion"><summary>今回は見送る</summary><form method="post" action="${action}/status" data-confirm-message="この問い合わせを見送りにして、相手に通知します。よろしいですか？">${fields}<input type="hidden" name="status" value="辞退"><p class="hint">この問い合わせを終了します。投稿の掲載は続きます。</p><button type="submit" class="secondary-button">見送りを伝える</button></form></details>`;
-      return `<article class="history-card matching-history-item${done ? ' is-finished' : ''}" id="match-${escapeHtml(match.match_id)}" tabindex="-1">
-        <div class="inquiry-card-heading"><span class="inquiry-direction">${incoming ? '受信' : '送信'}</span><span class="inquiry-status${done ? ' is-finished' : received || !sent && incoming ? ' is-actionable' : ''}">${label}</span></div>
-        <h4 class="inquiry-title">${escapeHtml(match.entry_title || '投稿への問い合わせ')}</h4>
-        <div class="inquiry-meta"><span>${name}さん</span><span class="listing-date">${escapeHtml(formatDateJp(match.created_at))}</span></div>
-        ${notificationLabel ? `<p class="hint">問い合わせ受付済み。 ${notificationLabel}</p>` : ''}
-        ${match.message ? `<details class="inquiry-message"${done ? '' : ' open'}><summary>最初の問い合わせ</summary><blockquote class="match-message">${escapeHtml(match.message)}</blockquote></details>` : ''}
-        ${replies.length ? `<ol class="match-replies" aria-label="返信履歴">${replies.map(reply => `<li><span class="hint">${reply.sent ? '自分' : name} · ${escapeHtml(formatDateJp(reply.created_at))}</span><p class="match-message">${escapeHtml(reply.message)}</p></li>`).join('')}</ol>` : ''}
-        ${!done ? replyForm : ''}
-        ${contact}
-        ${!done ? `<dl class="contact-progress" aria-label="連絡先の共有状況"><div><dt>自分の連絡先</dt><dd${sent ? ' class="is-shared"' : ''}>${sentLabel}</dd></div><div><dt>相手の連絡先</dt><dd${received ? ' class="is-shared"' : ''}>${receivedLabel}</dd></div></dl>
-        ${!sent ? `<div class="inquiry-primary-action"><a class="button-link${received ? ' secondary' : ''}" href="${action}/share-contact">自分の連絡先を送る</a><span class="hint">送信前に内容を確認できます</span></div>` : ''}
-        <div class="inquiry-completion-actions">${completion}</div>` : `<p class="hint">相手の連絡先：${receivedLabel}</p>`}
-        <a class="hint" href="/help/inquiries?about=${encodeURIComponent(type)}:${encodeURIComponent(match.match_id)}">この問い合わせを運営に相談する</a>
-      </article>`;
-    };
-    container.innerHTML = `<h4 class="inquiry-group-title">進行中（${active.length}）</h4>${active.length ? active.map(render).join('') : '<p class="hint">進行中の問い合わせはありません。</p>'}
-      ${finished.length ? `<h4 class="inquiry-group-title">完了・見送り（${finished.length}）</h4>${finished.map(render).join('')}` : ''}`;
-  }
-
   function fillUserForm(user) {
     document.getElementById('display_name').value = user.display_name || '';
     document.getElementById('business_name').value = user.business_name || '';
@@ -999,7 +901,6 @@
     clearUserForm();
     renderMaterials([], '');
     renderDemolitionProperties([], '');
-    renderMatchingHistory([]);
     document.getElementById('form-title').textContent = 'ユーザー情報';
     document.getElementById('profile-note').textContent = '';
     document.getElementById('pending-match-count').textContent = '';
@@ -1026,7 +927,7 @@
         },
         body: JSON.stringify({
           userId,
-          scope: 'activity',
+          scope: 'posts',
           refresh: forceRefresh,
         }),
       });
@@ -1043,7 +944,6 @@
       for (const [key, containerId, render] of [
         ['materials', 'materials-container', renderMaterials],
         ['demolition_properties', 'demolitions-container', renderDemolitionProperties],
-        ['matching_history', 'matching-history-container', renderMatchingHistory],
       ]) {
         const items = body[key] || [];
         const serialized = JSON.stringify(items);
@@ -1057,34 +957,12 @@
       lastActivity = nextActivity;
       activityCheckedAt = Date.now();
       window.PageCache?.write('me', {});
-      const pending = (body.matching_history || []).filter(match => {
-        if (['成立', '辞退'].includes(match.status)) return false;
-        const lastReply = match.replies?.at(-1);
-        if (lastReply) return !lastReply.sent;
-        const incoming = match.match_type === 'request' ? match.requester_user_id === userId : match.provider_user_id === userId;
-        const ownShare = match.provider_user_id === userId ? match.provider_contact_share_status : match.requester_contact_share_status;
-        return incoming && ownShare !== 'shared';
-      }).length;
-      document.getElementById('pending-match-count').textContent = pending ? ` (${pending})` : '';
-      const linkedMatch = new URLSearchParams(window.location.search).get('match');
-      if (linkedMatch && !userSelectedTab && !background) {
-        const target = document.getElementById(`match-${linkedMatch}`);
-        if (target) {
-          target.classList.add('linked-match');
-          target.scrollIntoView({block: 'start'}); target.focus({preventScroll: true});
-        } else {
-          const note = document.createElement('p'); note.setAttribute('role', 'status');
-          note.textContent = '指定された問い合わせは表示できません。ご自身の履歴をご確認ください。';
-          document.getElementById('matching-history-container').prepend(note);
-        }
-      }
     } catch (error) {
       console.warn('Failed to load user activity:', error);
       if (hasActivityPreview || lastActivity) return;
       const message = '<p class="hint">投稿の読み込みに失敗しました。画面を開き直してください。</p>';
       document.getElementById('materials-container').innerHTML = message;
       document.getElementById('demolitions-container').innerHTML = message;
-      document.getElementById('matching-history-container').innerHTML = message;
     } finally {
       checkingActivity = false;
       window.clearTimeout(statusTimer);
@@ -1149,13 +1027,12 @@
       }
       renderMaterials([], userId);
       renderDemolitionProperties([], userId);
-      renderMatchingHistory([]);
       document.getElementById('form-title').textContent = 'ユーザー情報（新規登録）';
       document.getElementById('submit-button').textContent = '登録する';
       document.getElementById('profile-note').textContent = '投稿するには、名前・活動エリア・運搬方法を入力して登録してください。';
     }
     if (!userSelectedTab) {
-      selectPageTab(requestedTab || (pageParams.get('match') || hasRegisteredProfile ? 'matches' : 'profile'));
+      selectPageTab(requestedTab || 'profile');
     }
     document.getElementById('profile-actions').hidden = false;
     setPageStatus();

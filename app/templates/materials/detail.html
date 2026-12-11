@@ -89,9 +89,9 @@
 
   {% if existing_match %}
     <p>この投稿への問い合わせは受付済みです。</p>
-    <a class="button-link" href="{{ url_for('users.me', tab='matches', match=existing_match, refresh='1') }}">この問い合わせを開く</a>
+    <a class="button-link" href="{{ url_for('chat.room', match_id=existing_match) }}">このチャットを開く</a>
   {% elif own_post %}
-    <p class="hint">自分の投稿への問い合わせは、マイページで確認できます。</p>
+    <p class="hint">自分の投稿への問い合わせは、下の「チャット」で確認できます。</p>
   {% elif material.effective_status == 'active' %}
     {% if notification_setup %}
       <p><a class="button-link secondary" href="{{ url_for('users.me', resume=resume, notification_required='1', _anchor='notification-readiness') }}">入力前にLINE通知を設定する</a></p>
@@ -105,7 +105,7 @@
       <label>投稿者へのメッセージ（任意）</label>
       <textarea name="message" maxlength="1000" rows="3" placeholder="{{ '提供できそうな材があります。' if material.post_type == 'request' else '受け渡し方法や現物確認について相談したいです。' }}"></textarea>
 
-      <p class="hint">電話番号やメールアドレスは入力せず、送信後にマイページの「問い合わせ」から連絡先カードを使って共有してください。</p>
+      <p class="hint">電話番号やメールアドレスは、送信後にチャットの連絡先カードから共有できます。</p>
       <button type="submit">
         {{ '投稿者に提供を申し出る' if material.post_type == 'request' else '投稿者に問い合わせる' }}
       </button>

@@ -181,7 +181,7 @@ test('a page without a verified session falls back to LIFF', async () => {
   assert.deepEqual(calls, ['initialize LIFF']);
 });
 
-for (const search of ['?tab=profile', '?tab=materials', '?match=123', '?notification_required=1']) {
+for (const search of ['?tab=profile', '?tab=materials', '?tab=help', '?notification_required=1']) {
   test(`profile and requested tab display before delayed activity: ${search}`, async () => {
     const {context} = setup({token: 'fresh'});
     const events = [];
@@ -209,7 +209,7 @@ for (const search of ['?tab=profile', '?tab=materials', '?match=123', '?notifica
     vm.runInContext(source('loadMeProfile'), context);
     const loading = context.loadMeProfile('Utest');
     await started;
-    const expectedTab = search.includes('materials') ? 'materials' : search.includes('match=') ? 'matches' : 'profile';
+    const expectedTab = search.includes('materials') ? 'materials' : search.includes('help') ? 'help' : 'profile';
     assert.equal(profileActions.hidden, false);
     assert.deepEqual(events, ['profile filled', expectedTab, 'activity started']);
     releaseActivity();

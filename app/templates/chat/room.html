@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% macro message(text, author, date, sent, latest=false) %}
+  <li class="chat-message{% if sent %} chat-message--sent{% endif %}"{% if latest %} id="latest-message"{% endif %}>
+    <span>{{ author }} · {{ date|chat_time }}</span>
+    <p>{{ text }}</p>
+  </li>
+{% endmacro %}
+{% macro status_fields() %}
+  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="line_user_id" value="{{ user_id }}">
+  <input type="hidden" name="expected_status" value="{{ match.status }}">
+  <input type="hidden" name="expected_updated_at" value="{{ match.updated_at }}">
+{% endmacro %}
+{% block content %}
+<section class="chat-room">
+  <header class="chat-room__header">
+    <div class="chat-room__links">
+      <a href="{{ url_for('chat.index') }}">← チャット一覧</a>
+      {% if post_url %}<a href="{{ post_url }}">投稿を見る</a>{% endif %}
+    </div>
+    <h1>{{ match.entry_title or '投稿への問い合わせ' }}</h1>
+    <div class="chat-room__meta">
+      <span>相手：{{ match.other_display_name }}</span>
+      <span class="chat-state">{{ next_action }}</span>
+    </div>
+  </header>
+
+  <ol class="chat-messages" aria-label="メッセージ履歴">
+    {{ message(match.message or (match.action ~ '（メッセージなし）' if match.action else '問い合わせを受け付けました'), '自分' if is_sender else match.other_display_name, match.created_at, is_sender, not match.replies) }}
+    {% for reply in match.replies %}
+      {{ message(reply.message, '自分' if reply.sent else match.other_display_name, reply.created_at, reply.sent, loop.last) }}
+    {% endfor %}
+  </ol>
+  {% if match.inquiry_notification_state in ('pending', 'failed') %}
+    <p class="hint">問い合わせは受付済みです。{{ 'LINE通知は再送待ちです。' if match.inquiry_notification_state == 'pending' else 'LINE通知を送れませんでした。' }}</p>
+  {% endif %}
+
+  {% if not finished %}
+    <form class="chat-composer" method="post" action="{{ url_for('users.reply_to_match', match_type=match.match_type, match_id=match.match_id) }}" data-draft-kind="reply:{{ match.match_id }}" data-draft-restore="auto">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="line_user_id" value="{{ user_id }}">
+      <input type="hidden" name="submission_key" value="{{ new_submission_key() }}">
+      <label for="chat-message">返信を書く</label>
+      <textarea id="chat-message" name="message" rows="2" maxlength="500" required placeholder="受け渡しの条件や候補日など"></textarea>
+      <button type="submit">返信を送る</button>
+    </form>
+  {% endif %}
+
+  <div class="chat-tools">
+    <details{% if match.received_contact and not finished %} open{% endif %}>
+      <summary>連絡先の共有</summary>
+      <p class="hint">自分の連絡先：{{ own_contact }}　相手の連絡先：{{ received_state }}</p>
+      {% if match.received_contact %}{% set card = match.received_contact %}
+        <p>{{ card.display_name }} · {{ card.contact_method }}</p>
+        <p class="contact-value">{{ card.contact_value }}</p>
+        {% if card.available_time %}<p class="hint">連絡しやすい時間：{{ card.available_time }}</p>{% endif %}
+        {% if card.message %}<p class="match-message">{{ card.message }}</p>{% endif %}
+        {% if contact_url %}<a class="button-link secondary" href="{{ contact_url }}">{{ contact_label }}</a>{% endif %}
+      {% endif %}
+      {% if can_share %}
+        <a class="button-link secondary" href="{{ url_for('users.share_contact', match_type=match.match_type, match_id=match.match_id) }}">自分の連絡先を共有する</a>
+      {% endif %}
+    </details>
+    {% if not finished %}
+    <details>
+      <summary>完了・見送り</summary>
+      <form method="post" action="{{ url_for('users.update_match_status', match_type=match.match_type, match_id=match.match_id) }}" data-confirm-message="このチャットを完了にして、相手に通知しますか？">
+        {{ status_fields() }}
+        <input type="hidden" name="status" value="成立">
+        {% if can_close_post %}
+        <label for="chat-completion-action">この投稿の新規問い合わせ</label>
+        <select id="chat-completion-action" name="completion_action">
+          <option value="keep">引き続き受け付ける</option>
+          <option value="close">新規受付を停止する</option>
+        </select>
+        <p class="hint">ほかに進行中のチャットが{{ other_open }}件あります。新規受付を停止しても、進行中のチャットは続けられます。</p>
+        {% endif %}
+        <button type="submit" class="secondary-button">{{ '見学' if viewing else '受け渡し' }}完了を伝える</button>
+      </form>
+      <form method="post" action="{{ url_for('users.update_match_status', match_type=match.match_type, match_id=match.match_id) }}" data-confirm-message="このチャットを見送りにして、相手に通知しますか？">
+        {{ status_fields() }}
+        <input type="hidden" name="status" value="辞退">
+        <button type="submit" class="secondary-button">見送りを伝える</button>
+      </form>
+    </details>
+    {% endif %}
+    <a href="{{ url_for('support.index', about=match.match_type ~ ':' ~ match.match_id) }}">このチャットを運営に相談する</a>
+  </div>
+</section>
+{% endblock %}

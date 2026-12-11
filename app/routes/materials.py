@@ -71,7 +71,7 @@ def _existing_inquiry(match_type, entry_id, user_id):
     match_id = get_open_match_id(match_type, entry_id, user_id)
     if match_id:
         flash("この投稿への問い合わせは受付済みです。こちらでやり取りを続けられます。")
-        return redirect(url_for("users.me", tab="matches", match=match_id, refresh="1"))
+        return redirect(url_for("chat.room", match_id=match_id))
     return None
 
 
@@ -1369,8 +1369,8 @@ def interest():
             "投稿者" if post_type == POST_TYPE_REQUEST else "登録者"
         )
         flash(
-            f"問い合わせはマイページの問い合わせ履歴に保存しましたが、{notification_target_label}へのLINE通知に失敗しました。"
-            "マイページで履歴を確認し、必要に応じて運営者へ連絡してください。"
+            f"問い合わせはチャットに保存しましたが、{notification_target_label}へのLINE通知に失敗しました。"
+            "チャットで履歴を確認し、必要に応じて運営者へ連絡してください。"
         )
     return _return_to_listing()
 
@@ -1445,7 +1445,7 @@ def visit_interest():
         flash("見学希望を送信しました。")
     else:
         flash(
-            "見学希望はマイページの問い合わせ履歴に保存しましたが、登録者へのLINE通知に失敗しました。"
-            "マイページで履歴を確認し、必要に応じて運営者へ連絡してください。"
+            "見学希望はチャットに保存しましたが、登録者へのLINE通知に失敗しました。"
+            "チャットで履歴を確認し、必要に応じて運営者へ連絡してください。"
         )
     return _return_to_listing()

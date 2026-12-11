@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>えらぶ材すぽっと</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261211-inquiries') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='20261211-chat') }}">
   <script>
     window.LIFF_DEBUG_LOGGING = {{ LIFF_DEBUG_LOGGING|tojson }};
     window.LIFF_DIAGNOSTIC_SCHEMA = {{ LIFF_DIAGNOSTIC_SCHEMA|tojson }};
@@ -302,7 +302,7 @@
       {% endif %}
     {% endwith %}
 
-    {% if completed_draft %}
+    {% if completed_draft and completed_draft.kind in ('offer', 'request', 'demolition') %}
     <aside class="next-step-card" role="status">
       {% if completed_draft.kind in ('offer', 'request') %}<p class="post-stage">3 / 3　完了</p>{% endif %}
       <h2>投稿が完了しました</h2>
@@ -313,11 +313,11 @@
     {% block content %}{% endblock %}
   </main>
   <nav class="main-navigation" aria-label="メインメニュー">
-    {% set active_section = 'help' if request.endpoint in ['usage_guide', 'help_page'] else 'me' if request.path == '/' or request.path.startswith('/users') else 'request' if request.path == '/materials/register/request' else 'offer' if request.path == '/materials/register/material' else 'browse' if request.path.startswith('/materials') and 'register' not in request.path else '' %}
-    {% for section, endpoint, label in [('browse', 'materials.list_materials', 'すぽっと'), ('request', 'materials.register_request', '材さがし'), ('offer', 'materials.register_material', '材わたし'), ('me', 'users.me', 'マイページ'), ('help', 'help_page', 'ヘルプ')] %}
-    <a href="{{ url_for(endpoint) }}" {% if section == 'help' %}aria-label="使い方・困ったとき（ヘルプ）"{% endif %} {% if active_section == section %}aria-current="page"{% endif %}>
+    {% set active_section = 'chat' if request.blueprint == 'chat' or request.endpoint == 'users.share_contact' else 'post' if request.path.startswith('/materials/register') else 'me' if request.path == '/' or request.blueprint in ['users', 'support'] or request.endpoint in ['usage_guide', 'help_page'] else 'browse' if request.blueprint == 'materials' else '' %}
+    {% for section, endpoint, label in [('browse', 'materials.list_materials', 'すぽっと'), ('post', 'materials.register', '＋'), ('me', 'users.me', 'マイページ'), ('chat', 'chat.index', 'チャット')] %}
+    <a href="{{ url_for(endpoint) }}"{% if section == 'post' %} class="main-navigation__post" aria-label="＋ 投稿する"{% endif %}{% if active_section == section %} aria-current="page"{% endif %}>
       {% include '_navigation_icon.html' %}
-      <span class="main-navigation__label">{{ label }}</span>
+      {% if section != 'post' %}<span class="main-navigation__label">{{ label }}</span>{% endif %}
     </a>
     {% endfor %}
   </nav>

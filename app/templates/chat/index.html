@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="chat-list">
+  <h1>チャット</h1>
+  {% for label, chats in groups.items() if chats %}
+  <section class="chat-group">
+    <h2>{{ label }} <span>{{ chats|length }}件</span></h2>
+    <ul>
+      {% for chat in chats %}
+      <li>
+        <a class="chat-row" href="{{ url_for('chat.room', match_id=chat.match.match_id) }}">
+          <strong>{{ chat.match.entry_title or '投稿への問い合わせ' }}</strong>
+          <span class="chat-row__time">{{ (chat.match.updated_at or chat.match.created_at)|chat_time }}</span>
+          <span class="chat-row__person">{{ chat.match.other_display_name }}</span>
+          <span class="chat-state{% if chat.needs_reply %} chat-state--action{% endif %}">{{ chat.next_action }}</span>
+          <span class="chat-row__preview">{{ '自分：' if chat.match.replies and chat.match.replies[0].sent }}{{ chat.preview }}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+  {% if not any_chats %}
+    <div class="card empty-state">
+      <h2>まだチャットはありません</h2>
+      <p>投稿に問い合わせると、ここから相手とやり取りできます。</p>
+      <a class="button-link" href="{{ url_for('materials.list_materials') }}">すぽっとを見る</a>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

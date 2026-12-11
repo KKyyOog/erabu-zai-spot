@@ -69,9 +69,9 @@
 
   {% if existing_match %}
     <p>この物件への見学希望は受付済みです。</p>
-    <a class="button-link" href="{{ url_for('users.me', tab='matches', match=existing_match, refresh='1') }}">この問い合わせを開く</a>
+    <a class="button-link" href="{{ url_for('chat.room', match_id=existing_match) }}">このチャットを開く</a>
   {% elif own_post %}
-    <p class="hint">自分の物件への見学希望は、マイページで確認できます。</p>
+    <p class="hint">自分の物件への見学希望は、下の「チャット」で確認できます。</p>
   {% elif property_record.status == '登録済み' %}
   {% if notification_setup %}
     <p><a class="button-link secondary" href="{{ url_for('users.me', resume=resume, notification_required='1', _anchor='notification-readiness') }}">入力前にLINE通知を設定する</a></p>

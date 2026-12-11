@@ -15,6 +15,7 @@ from app.routes.materials import materials_bp
 from app.routes.users import me, users_bp
 from app.routes.link import link_bp
 from app.routes.callback import callback_bp
+from app.routes.chat import chat_bp
 from app.routes.admin import admin_bp
 from app.routes.support import signed_in_support_user, support_admin_id, support_bp, support_match_context
 from app.config import Config
@@ -101,6 +102,7 @@ def create_app():
     app.register_blueprint(callback_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(support_bp)
+    app.register_blueprint(chat_bp)
 
     @app.cli.command("send-notifications")
     def send_notifications():

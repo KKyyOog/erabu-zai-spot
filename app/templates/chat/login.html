@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card">
+  <h1>チャット</h1>
+  <p>チャットを開くには、LINEで本人確認してください。</p>
+  {% if LINE_LOGIN_ENABLED and LIFF_ID %}
+    <a class="button-link" href="{{ chat_liff_url or liff_url_for(request.endpoint, **request.view_args) }}">LINEで開く</a>
+    <script>
+      window.LIFF_ID = {{ LIFF_ID|tojson }};
+      window.REQUIRE_LIFF_LOGIN = true;
+      const chatDestination = {{ chat_destination|default('')|tojson }};
+      window.addEventListener('line-authenticated', () => {
+        if (chatDestination) window.location.replace(chatDestination);
+        else window.location.reload();
+      }, {once: true});
+    </script>
+    <script src="{{ url_for('static', filename='js/liff.js', v='20261211-draft') }}" defer></script>
+  {% endif %}
+</section>
+{% endblock %}
